@@ -9,12 +9,27 @@ const nextConfig: NextConfig = {
   // partialPrefetching: true,
   images: {
     remotePatterns: [
-      { // thực ra cái khối này có cũng dc, ko có cũng ko sao
+      {
         hostname: "co3001-lms-project.t3.tigrisfiles.io",
         port: "",
         protocol: "https",
-      }
-    ]
+      },
+      {
+        hostname: "co3001-lms-project.t3.storage.dev",
+        port: "",
+        protocol: "https",
+      },
+      {
+        hostname: "avatar.vercel.sh",
+        port: "",
+        protocol: "https",
+      },
+      {
+        hostname: "avatars.githubusercontent.com",
+        port: "",
+        protocol: "https",
+      },
+    ],
   },
   turbopack: {
     rules: {

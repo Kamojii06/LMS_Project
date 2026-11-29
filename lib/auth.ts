@@ -23,12 +23,17 @@ export const auth = betterAuth({
     plugins: [
         emailOTP({
             async sendVerificationOTP({email, otp}) {
-                const { data, error } = await resend.emails.send({
+                const { error } = await resend.emails.send({
                     from: 'LMS <onboarding@resend.dev>',
                     to: [email],
                     subject: 'LMS - Verify your email',
-                    html: `<p>Your OTP is <strong>${otp}<strong/><p/>`
+                    html: `<p>Your OTP is <strong>${otp}</strong></p>`
                 });
+
+                if (error) {
+                    console.error("Failed to send verification OTP:", error);
+                    throw new Error("Failed to send verification email");
+                }
             },
         }),
         admin(),

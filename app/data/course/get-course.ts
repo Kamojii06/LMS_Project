@@ -1,12 +1,20 @@
 import "server-only";
 
+import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 
 export async function getIndividualCourse(slug: string) {
-  const course = await prisma.course.findUnique({
+  const session = await auth.api.getSession({
+    headers: await headers(),
+  });
+  const isAdmin = session?.user?.role === "admin";
+
+  const course = await prisma.course.findFirst({
     where: {
       slug: slug,
+      ...(isAdmin ? {} : { status: "Published" }),
     },
     select: {
       id: true,
@@ -19,6 +27,7 @@ export async function getIndividualCourse(slug: string) {
       level: true,
       category: true,
       slug: true,
+      status: true,
       chapter: {
         select: {
           id: true,
@@ -49,4 +58,6 @@ export async function getIndividualCourse(slug: string) {
   return course;
 }
 
-export type IndividualCourseType = Awaited<ReturnType<typeof getIndividualCourse>>;
+export type IndividualCourseType = Awaited<
+  ReturnType<typeof getIndividualCourse>
+>;

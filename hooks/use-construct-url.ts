@@ -1,5 +1,4 @@
-import { env } from "@/lib/env";
-
-export function useConstructUrl(key: string): string{
-    return `/api/s3/view?key=${encodeURIComponent(key)}`;
+export function useConstructUrl(key: string): string {
+  if (!key) return "";
+  return `/api/s3/view?key=${encodeURIComponent(key)}`;
 }

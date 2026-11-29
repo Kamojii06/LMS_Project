@@ -4,55 +4,68 @@ import { stripe } from "@/lib/stripe";
 import { headers } from "next/headers";
 import Stripe from "stripe";
 
-export async function POST(req:Request) {
-    const body = await req.text();
-    const headerList = await headers();
-    const signature = headerList.get("Stripe-Signature") as string;
+export async function POST(req: Request) {
+  const body = await req.text();
+  const headerList = await headers();
+  const signature = headerList.get("Stripe-Signature");
 
-    let event: Stripe.Event;
+  if (!signature) {
+    return new Response("Missing Stripe-Signature header", { status: 400 });
+  }
+
+  let event: Stripe.Event;
+
+  try {
+    event = stripe.webhooks.constructEvent(
+      body,
+      signature,
+      env.STRIPE_WEBHOOK_SECRET
+    );
+  } catch {
+    return new Response("Webhook signature verification failed", { status: 400 });
+  }
+
+  if (event.type === "checkout.session.completed") {
+    const session = event.data.object as Stripe.Checkout.Session;
+    const courseId = session.metadata?.courseId;
+    const enrollmentId = session.metadata?.enrollmentId;
+    const customerId =
+      typeof session.customer === "string"
+        ? session.customer
+        : session.customer?.id;
+
+    if (!courseId || !enrollmentId || !customerId) {
+      return new Response("Missing required session metadata", { status: 400 });
+    }
 
     try {
-        event = stripe.webhooks.constructEvent(
-            body,
-            signature,
-            env.STRIPE_WEBHOOK_SECRET
-        )
-    } catch {
-        return new Response("Webhook error", {status: 400})
+      const user = await prisma.user.findUnique({
+        where: {
+          stripeCustomerId: customerId,
+        },
+        select: { id: true },
+      });
+
+      if (!user) {
+        return new Response("Customer user not found", { status: 404 });
+      }
+
+      await prisma.enrollment.update({
+        where: {
+          id: enrollmentId,
+        },
+        data: {
+          userId: user.id,
+          courseId: courseId,
+          amount: session.amount_total ?? 0,
+          status: "Active",
+        },
+      });
+    } catch (error) {
+      console.error("Failed to process Stripe checkout webhook:", error);
+      return new Response("Webhook processing failed", { status: 500 });
     }
+  }
 
-    const session = event.data.object as Stripe.Checkout.Session;
-
-    if(event.type === 'checkout.session.completed') {
-        const courseId = session.metadata?.courseId;
-        const customerId = session.customer as string;
-
-        if(!courseId) {
-            throw new Error("Course id not found...");
-        }
-
-        const user = await prisma.user.findUnique({
-            where: {
-                stripeCustomerId: customerId,
-            },
-        });
-
-        if(!user) {
-            throw new Error("User not found...");
-        }
-
-        await prisma.enrollment.update({
-            where: {
-                id: session.metadata?.enrollmentId as string,
-            },
-            data: {
-                userId: user.id,
-                courseId: courseId,
-                amount: session.amount_total as number,
-                status: "Active",
-            }
-        });
-    }
-
-    return new Response(null, {status: 200});
+  return new Response(null, { status: 200 });
 }

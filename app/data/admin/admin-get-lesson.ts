@@ -1,16 +1,21 @@
 import "server-only";
 
 import { prisma } from "@/lib/db";
-import { requireAdmin } from "./require-admin"; // 2:35:00: AI fix import thư viện
-import { NotFound } from "@aws-sdk/client-s3";
+import { requireAdmin } from "./require-admin";
 import { notFound } from "next/navigation";
 
-export async function adminGetLesson(id: string) {
+export async function adminGetLesson(
+  id: string,
+  chapterId?: string,
+  courseId?: string
+) {
   await requireAdmin();
 
-  const data = await prisma.lesson.findUnique({
+  const data = await prisma.lesson.findFirst({
     where: {
       id: id,
+      ...(chapterId ? { chapterId } : {}),
+      ...(courseId ? { Chapter: { courseId } } : {}),
     },
     select: {
       title: true,
@@ -21,9 +26,11 @@ export async function adminGetLesson(id: string) {
       position: true,
     },
   });
-  if(!data){
+
+  if (!data) {
     return notFound();
   }
+
   return data;
 }
 

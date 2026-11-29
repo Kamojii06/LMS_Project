@@ -9,30 +9,26 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useSignout } from "@/hooks/use-signout";
-
 import {
-  Bolt,
   BookOpen,
   CircleUserRound,
   Home,
-  Layers2,
   LayoutDashboard,
   LogOut,
-  Pin,
-  UserPen,
+  ShieldCheck,
 } from "lucide-react";
+import Image from "next/image";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { toast } from "sonner";
 
 interface iAppProps {
-    name: string
-    email: string
-    image: string
+  name: string;
+  email: string;
+  image: string;
+  isAdmin?: boolean;
 }
 
-export function UserDropdown({email, name, image}: iAppProps) {
-    const handleSignOut = useSignout()
+export function UserDropdown({ email, name, image, isAdmin }: iAppProps) {
+  const handleSignOut = useSignout();
 
   return (
     <DropdownMenu>
@@ -42,20 +38,19 @@ export function UserDropdown({email, name, image}: iAppProps) {
       >
         <CircleUserRound size={16} strokeWidth={2} aria-hidden="true" />
       </DropdownMenuTrigger>
-      
-      <DropdownMenuContent className="min-w-48" align="end">
-        
+
+      <DropdownMenuContent className="min-w-52" align="end">
         <DropdownMenuGroup>
           <DropdownMenuLabel className="flex items-start gap-3">
-            <img
+            <Image
               src={image}
-              alt={name} /* Đã đổi thành {name} thay vì "Avatar" */
+              alt={name}
               width={32}
               height={32}
-              className="shrink-0 rounded-full object-cover" /* Thêm object-cover để ảnh không bị méo */
+              unoptimized
+              className="size-8 shrink-0 rounded-full object-cover"
             />
             <div className="flex min-w-0 flex-col">
-              {/* Đã truyền biến {name} và {email} vào đây */}
               <span className="truncate text-sm font-medium text-foreground">
                 {name}
               </span>
@@ -67,37 +62,62 @@ export function UserDropdown({email, name, image}: iAppProps) {
         </DropdownMenuGroup>
 
         <DropdownMenuSeparator />
-        
+
         <DropdownMenuGroup>
-          <DropdownMenuItem>
-            <Link href={"/"} className="flex w-full items-center">
-                <Home size={16} strokeWidth={2} className="opacity-60 mr-2" aria-hidden="true" />
-                <span>Home</span>
-            </Link>
+          <DropdownMenuItem render={<Link href="/" />}>
+            <Home
+              size={16}
+              strokeWidth={2}
+              className="opacity-60 mr-2"
+              aria-hidden="true"
+            />
+            <span>Home</span>
           </DropdownMenuItem>
 
-          <DropdownMenuItem>
-            <Link href={"/course"} className="flex w-full items-center">
-                <BookOpen size={16} strokeWidth={2} className="opacity-60 mr-2" aria-hidden="true" />
-                <span>Courses</span>
-            </Link>
+          <DropdownMenuItem render={<Link href="/courses" />}>
+            <BookOpen
+              size={16}
+              strokeWidth={2}
+              className="opacity-60 mr-2"
+              aria-hidden="true"
+            />
+            <span>Courses</span>
           </DropdownMenuItem>
 
-          <DropdownMenuItem>
-            <Link href={"/dashboard"} className="flex w-full items-center">
-                <LayoutDashboard size={16} strokeWidth={2} className="opacity-60 mr-2" aria-hidden="true" />
-                <span>Dashboard</span>
-            </Link>
+          <DropdownMenuItem render={<Link href="/dashboard" />}>
+            <LayoutDashboard
+              size={16}
+              strokeWidth={2}
+              className="opacity-60 mr-2"
+              aria-hidden="true"
+            />
+            <span>Dashboard</span>
           </DropdownMenuItem>
+
+          {isAdmin && (
+            <DropdownMenuItem render={<Link href="/admin" />}>
+              <ShieldCheck
+                size={16}
+                strokeWidth={2}
+                className="opacity-60 mr-2"
+                aria-hidden="true"
+              />
+              <span>Admin Panel</span>
+            </DropdownMenuItem>
+          )}
         </DropdownMenuGroup>
-        
+
         <DropdownMenuSeparator />
-    
+
         <DropdownMenuItem onClick={handleSignOut}>
-          <LogOut size={16} strokeWidth={2} className="opacity-60 mr-2" aria-hidden="true" />
+          <LogOut
+            size={16}
+            strokeWidth={2}
+            className="opacity-60 mr-2"
+            aria-hidden="true"
+          />
           <span>Logout</span>
         </DropdownMenuItem>
-        
       </DropdownMenuContent>
     </DropdownMenu>
   );

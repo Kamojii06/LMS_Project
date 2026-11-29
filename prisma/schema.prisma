@@ -107,6 +107,9 @@ model Course {
 
   chapter Chapter[]
   enrollment Enrollment[]
+
+  @@index([status])
+  @@index([userID])
 }
 
 enum CourseLevel {
@@ -133,6 +136,8 @@ model Chapter {
   courseId String
 
   lessons Lesson[]
+
+  @@index([courseId])
 }
 
 model Lesson {
@@ -148,6 +153,8 @@ model Lesson {
   updatedAt DateTime @updatedAt
   Chapter Chapter @relation(fields: [chapterId], references: [id], onDelete : Cascade)
   chapterId String
+
+  @@index([chapterId])
 }
 
 model Enrollment {
@@ -164,6 +171,8 @@ model Enrollment {
   userId  String
 
   @@unique([userId, courseId])
+  @@index([courseId])
+  @@index([status])
 }
 
 enum EnrollmentStatus {

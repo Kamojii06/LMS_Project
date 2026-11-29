@@ -3,31 +3,99 @@ import { GetObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { S3 } from "@/lib/S3Client";
 import { env } from "@/lib/env";
+import { prisma } from "@/lib/db";
+import { auth } from "@/lib/auth";
 
-const SIGNED_URL_EXPIRATION = 60 * 60; // 1 giờ
+const SIGNED_URL_EXPIRATION = 60 * 60; // 1 hour
 
 export async function GET(req: NextRequest) {
-    const key = req.nextUrl.searchParams.get("key");
+  const key = req.nextUrl.searchParams.get("key")?.trim();
 
-    if (!key) {
-        return NextResponse.json({ error: "Missing key" }, { status: 400 });
-    }
+  if (!key) {
+    return NextResponse.json({ error: "Missing key" }, { status: 400 });
+  }
 
-    try {
-        const command = new GetObjectCommand({
-            Bucket: env.NEXT_PUBLIC_S3_BUCKET_NAME_IMAGES,
-            Key: key,
+  try {
+    const [courseWithThumb, lessonWithMedia] = await Promise.all([
+      prisma.course.findFirst({
+        where: { fileKey: key },
+        select: { id: true, status: true },
+      }),
+      prisma.lesson.findFirst({
+        where: {
+          OR: [{ videoKey: key }, { thumbnailKey: key }],
+        },
+        select: {
+          id: true,
+          Chapter: {
+            select: {
+              courseId: true,
+            },
+          },
+        },
+      }),
+    ]);
+
+    const isPublicCourseThumbnail =
+      !!courseWithThumb &&
+      courseWithThumb.status === "Published" &&
+      !lessonWithMedia;
+
+    if (!isPublicCourseThumbnail) {
+      const session = await auth.api.getSession({
+        headers: req.headers,
+      });
+
+      if (!session?.user) {
+        return NextResponse.json(
+          { error: "Authentication required" },
+          { status: 401 }
+        );
+      }
+
+      if (session.user.role !== "admin") {
+        if (!lessonWithMedia) {
+          return NextResponse.json({ error: "Access denied" }, { status: 403 });
+        }
+
+        const enrollment = await prisma.enrollment.findUnique({
+          where: {
+            userId_courseId: {
+              userId: session.user.id,
+              courseId: lessonWithMedia.Chapter.courseId,
+            },
+          },
+          select: { status: true },
         });
 
-        const signedUrl = await getSignedUrl(S3, command, {
-            expiresIn: SIGNED_URL_EXPIRATION,
-        });
-
-        const response = NextResponse.redirect(signedUrl, 302);
-
-        response.headers.set("Cache-Control", "private, max-age=3000"); // để cho cache hết hạn khoảng 10p trước signed URL
-        return response;
-    } catch {
-        return NextResponse.json({ error: "Failed to generate view URL" }, { status: 500 });
+        if (enrollment?.status !== "Active") {
+          return NextResponse.json(
+            { error: "Active course enrollment required" },
+            { status: 403 }
+          );
+        }
+      }
     }
+
+    const command = new GetObjectCommand({
+      Bucket: env.NEXT_PUBLIC_S3_BUCKET_NAME_IMAGES,
+      Key: key,
+    });
+
+    const signedUrl = await getSignedUrl(S3, command, {
+      expiresIn: SIGNED_URL_EXPIRATION,
+    });
+
+    const response = NextResponse.redirect(signedUrl, 302);
+    response.headers.set(
+      "Cache-Control",
+      isPublicCourseThumbnail ? "public, max-age=3000" : "no-store"
+    );
+    return response;
+  } catch {
+    return NextResponse.json(
+      { error: "Failed to generate view URL" },
+      { status: 500 }
+    );
+  }
 }

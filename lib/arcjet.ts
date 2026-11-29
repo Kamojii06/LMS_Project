@@ -9,7 +9,6 @@ import arcjet, {
     slidingWindow
 } from '@arcjet/next';
 import { env } from './env';
-import { Shield } from 'lucide-react';
 
 export {
     detectBot,

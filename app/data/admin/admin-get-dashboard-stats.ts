@@ -1,35 +1,31 @@
 import "server-only";
 
 import { requireAdmin } from "./require-admin";
-import { prisma } from "@/lib/db"
+import { prisma } from "@/lib/db";
 
 export async function adminGetDashboardStats() {
-    await requireAdmin();
+  await requireAdmin();
 
-    const [totalSignups, totalCustomers, totalCourses, totalLessons] = await Promise.all([
-        //total signups
-        prisma.user.count(),
-
-        //total customers
-        prisma.user.count({
-            where: {
-                enrollment: {
-                    some: {},
-                },
+  const [totalSignups, totalCustomers, totalCourses, totalLessons] =
+    await Promise.all([
+      prisma.user.count(),
+      prisma.user.count({
+        where: {
+          enrollment: {
+            some: {
+              status: "Active",
             },
-        }),
-
-        //total courses
-        prisma.course.count(),
-
-        //total lessons
-        prisma.lesson.count(),
+          },
+        },
+      }),
+      prisma.course.count(),
+      prisma.lesson.count(),
     ]);
 
-    return {
-        totalSignups,
-        totalCustomers,
-        totalCourses,
-        totalLessons,
-    };
+  return {
+    totalSignups,
+    totalCustomers,
+    totalCourses,
+    totalLessons,
+  };
 }

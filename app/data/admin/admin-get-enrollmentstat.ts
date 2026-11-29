@@ -4,45 +4,46 @@ import { prisma } from "@/lib/db";
 import { requireAdmin } from "./require-admin";
 
 export async function adminGetEnrollmentStats() {
-    await requireAdmin();
+  await requireAdmin();
 
-    const thirtyDaysAgo = new Date();
-    thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+  const startDate = new Date();
+  startDate.setUTCDate(startDate.getUTCDate() - 29);
+  startDate.setUTCHours(0, 0, 0, 0);
 
-    const enrollments = await prisma.enrollment.findMany({
-        where: {
-            createdAt: {
-                gte: thirtyDaysAgo,
-            },
-        },
-        select: {
-            createdAt: true,
-        },
-        orderBy: {
-            createdAt: "asc",
-        },
+  const enrollments = await prisma.enrollment.findMany({
+    where: {
+      status: "Active",
+      createdAt: {
+        gte: startDate,
+      },
+    },
+    select: {
+      createdAt: true,
+    },
+    orderBy: {
+      createdAt: "asc",
+    },
+  });
+
+  const last30Days: { date: string; enrollments: number }[] = [];
+
+  for (let i = 29; i >= 0; i--) {
+    const date = new Date();
+    date.setUTCDate(date.getUTCDate() - i);
+    last30Days.push({
+      date: date.toISOString().split("T")[0],
+      enrollments: 0,
     });
+  }
 
-    const last30Days: {date: string; enrollments: number}[] = [];
+  enrollments.forEach((enrollment) => {
+    const enrollmentDate = enrollment.createdAt.toISOString().split("T")[0];
+    const dayIndex = last30Days.findIndex((day) => day.date === enrollmentDate);
 
-    for(let i = 29; i >= 0; i--) {
-        const date = new Date();
-
-        date.setDate(date.getDate() - i);
-        last30Days.push({
-            date: date.toISOString().split("T")[0],
-            enrollments: 0,
-        });
+    if (dayIndex !== -1) {
+      last30Days[dayIndex].enrollments++;
     }
+  });
 
-    enrollments.forEach((enrollment) => {
-        const enrollmentDate = enrollment.createdAt.toISOString().split("T")[0]
-        const dayIndex = last30Days.findIndex((day) => day.date === enrollmentDate)
-
-        if(dayIndex !== -1) {
-            last30Days[dayIndex].enrollments++;
-        }
-    });
-
-    return last30Days;
+  return last30Days;
 }
