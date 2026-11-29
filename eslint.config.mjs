@@ -14,6 +14,8 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     "lib/generated/**",
   ]),
+
+  {ignores: ["./lib/generated/**"]}
 ]);
 
 export default eslintConfig;
