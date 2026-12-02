@@ -22,6 +22,8 @@ model User {
   courses       Course[]
   enrollment    Enrollment[]
   lessonProgress LessonProgress[]
+  quizAttempts  QuizAttempt[]
+  quizMasteries UserQuizMastery[]
 
   stripeCustomerId String? @unique
 
@@ -136,7 +138,8 @@ model Chapter {
   Course Course @relation(fields: [courseId], references: [id], onDelete : Cascade)
   courseId String
 
-  lessons Lesson[]
+  lessons     Lesson[]
+  chapterQuiz Quiz?
 
   @@index([courseId])
 }
@@ -154,6 +157,9 @@ model Lesson {
   updatedAt DateTime @updatedAt
   Chapter Chapter @relation(fields: [chapterId], references: [id], onDelete : Cascade)
   chapterId String
+
+  lessonProgress LessonProgress[]
+  quizzes        Quiz[]
 
   @@index([chapterId])
 }
@@ -196,4 +202,87 @@ model LessonProgress{
   lessonId String
 
   @@unique([userId, lessonId])
+}
+
+enum QuizDifficulty {
+  Easy
+  Medium
+  Hard
+}
+
+model Quiz {
+  id            String   @id @default(uuid())
+  title         String
+  position      Int      @default(1)
+  questionCount Int      @default(10)
+  passCount     Int      @default(7)
+  isChapterQuiz Boolean  @default(false)
+  lessonId      String?
+  Lesson        Lesson?  @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  chapterId     String?  @unique
+  Chapter       Chapter? @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+
+  questions       QuizQuestion[]
+  attempts        QuizAttempt[]
+  masteries       UserQuizMastery[]
+  prerequisites   QuizPrerequisite[] @relation("QuizPrerequisites")
+  unlockedQuizzes QuizPrerequisite[] @relation("PrerequisiteForQuizzes")
+
+  @@index([lessonId])
+}
+
+model QuizPrerequisite {
+  id                 String @id @default(uuid())
+  quizId             String
+  Quiz               Quiz   @relation("QuizPrerequisites", fields: [quizId], references: [id], onDelete: Cascade)
+  prerequisiteQuizId String
+  PrerequisiteQuiz   Quiz   @relation("PrerequisiteForQuizzes", fields: [prerequisiteQuizId], references: [id], onDelete: Cascade)
+
+  @@unique([quizId, prerequisiteQuizId])
+  @@index([quizId])
+  @@index([prerequisiteQuizId])
+}
+
+model QuizQuestion {
+  id            String         @id @default(uuid())
+  quizId        String
+  Quiz          Quiz           @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  questionText  String
+  options       Json
+  correctAnswer String
+  explanation   String?
+  difficulty    QuizDifficulty
+
+  @@index([quizId, difficulty])
+}
+
+model QuizAttempt {
+  id         String         @id @default(uuid())
+  userId     String
+  User       User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  quizId     String
+  Quiz       Quiz           @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  difficulty QuizDifficulty
+  score      Float
+  answers    Json?
+  createdAt  DateTime       @default(now())
+
+  @@index([userId, quizId])
+}
+
+model UserQuizMastery {
+  id                String         @id @default(uuid())
+  userId            String
+  User              User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  quizId            String
+  Quiz              Quiz           @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  currentDifficulty QuizDifficulty @default(Medium)
+  easyPassed        Boolean        @default(false)
+  mediumPassed      Boolean        @default(false)
+  hardPassed        Boolean        @default(false)
+  bestHardScore     Float?
+
+  @@unique([userId, quizId])
+  @@index([userId])
+  @@index([quizId])
 }

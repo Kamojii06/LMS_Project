@@ -1,0 +1,175 @@
+import { getQuizAttemptReviewData } from "@/app/data/quiz/get-student-quiz-data";
+import { Badge } from "@/components/ui/badge";
+import { buttonVariants } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { QUIZ_OPTION_KEYS, QuizDifficultyLevel } from "@/lib/adaptive-quiz";
+import { cn } from "@/lib/utils";
+import {
+  ArrowLeft,
+  CheckCircle2,
+  Lightbulb,
+  Play,
+  XCircle,
+} from "lucide-react";
+import Link from "next/link";
+
+type Params = Promise<{
+  slug: string;
+  attemptId: string;
+}>;
+
+const difficultyStyles: Record<QuizDifficultyLevel, string> = {
+  Easy: "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
+  Medium:
+    "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400",
+  Hard: "border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-400",
+};
+
+export default async function QuizAttemptReviewPage({
+  params,
+}: {
+  params: Params;
+}) {
+  const { slug, attemptId } = await params;
+  const { attempt } = await getQuizAttemptReviewData(slug, attemptId);
+
+  const backHref = attempt.fallbackLessonId
+    ? `/dashboard/${slug}/${attempt.fallbackLessonId}`
+    : `/dashboard/${slug}/mastery`;
+
+  return (
+    <div className="max-w-2xl mx-auto space-y-6 pb-12">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <Link
+            href={backHref}
+            className={buttonVariants({ variant: "outline", size: "icon-sm" })}
+            aria-label="Back"
+          >
+            <ArrowLeft className="size-4" />
+          </Link>
+          <div className="min-w-0">
+            <h1 className="font-semibold text-lg truncate">
+              {attempt.quizTitle}
+            </h1>
+            <p className="text-xs text-muted-foreground truncate">
+              {new Date(attempt.createdAt).toLocaleDateString("en-US", {
+                month: "short",
+                day: "numeric",
+                hour: "2-digit",
+                minute: "2-digit",
+              })}
+            </p>
+          </div>
+        </div>
+
+        <Link
+          href={`/dashboard/${slug}/quiz/${attempt.quizId}`}
+          className={buttonVariants({ size: "sm" })}
+        >
+          <Play className="size-3.5 mr-1.5" />
+          Retry
+        </Link>
+      </div>
+
+      <Card className="py-0 gap-0 overflow-hidden">
+        <CardHeader className="py-5 border-b flex flex-row items-center justify-between gap-4">
+          <CardTitle className="text-2xl font-bold">
+            {attempt.correctCount} / {attempt.totalQuestions}
+          </CardTitle>
+
+          {attempt.passed ? (
+            <Badge
+              variant="outline"
+              className="border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+            >
+              <CheckCircle2 className="size-3.5 mr-1" />
+              Passed
+            </Badge>
+          ) : (
+            <Badge variant="secondary">Try Again</Badge>
+          )}
+        </CardHeader>
+
+        <CardContent className="p-5 space-y-3">
+          {attempt.answers.length === 0 ? (
+            <p className="text-sm text-muted-foreground text-center py-4">
+              No question history for this attempt.
+            </p>
+          ) : (
+            attempt.answers.map((item, idx) => (
+              <div
+                key={`${item.questionId}-${idx}`}
+                className={cn(
+                  "rounded-lg border p-4 space-y-2.5 text-sm",
+                  item.isCorrect
+                    ? "border-emerald-500/30 bg-emerald-500/5"
+                    : "border-rose-500/30 bg-rose-500/5"
+                )}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-medium text-muted-foreground">
+                      #{idx + 1}
+                    </span>
+                    {item.difficulty && (
+                      <Badge
+                        variant="outline"
+                        className={cn(
+                          "text-[10px] py-0",
+                          difficultyStyles[item.difficulty]
+                        )}
+                      >
+                        {item.difficulty}
+                      </Badge>
+                    )}
+                  </div>
+                  {item.isCorrect ? (
+                    <CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400" />
+                  ) : (
+                    <XCircle className="size-4 text-rose-600 dark:text-rose-400" />
+                  )}
+                </div>
+
+                <p className="font-medium leading-snug">{item.questionText}</p>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {QUIZ_OPTION_KEYS.map((optKey) => {
+                    const isSelected = item.selectedOption === optKey;
+                    const isCorrectOpt = item.correctAnswer === optKey;
+
+                    return (
+                      <div
+                        key={optKey}
+                        className={cn(
+                          "flex items-start gap-2 rounded-md border px-3 py-1.5 text-xs",
+                          isCorrectOpt
+                            ? "border-emerald-500/60 bg-emerald-500/10 font-medium text-emerald-900 dark:text-emerald-200"
+                            : isSelected && !isCorrectOpt
+                            ? "border-rose-500/60 bg-rose-500/10 font-medium text-rose-900 dark:text-rose-200"
+                            : "bg-background/70 text-muted-foreground"
+                        )}
+                      >
+                        <span className="font-semibold shrink-0">
+                          {optKey}.
+                        </span>
+                        <span className="flex-1">{item.options[optKey]}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {!item.isCorrect && item.explanation && (
+                  <div className="flex items-start gap-2 rounded-md bg-background/85 border px-3 py-2 text-xs text-muted-foreground leading-relaxed">
+                    <Lightbulb className="size-3.5 text-amber-500 shrink-0 mt-0.5" />
+                    <span>{item.explanation}</span>
+                  </div>
+                )}
+              </div>
+            ))
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

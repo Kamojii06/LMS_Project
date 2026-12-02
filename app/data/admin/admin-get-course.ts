@@ -30,6 +30,14 @@ export async function adminGetCourse(id: string) {
           id: true,
           title: true,
           position: true,
+          chapterQuiz: {
+            select: {
+              id: true,
+              title: true,
+              passCount: true,
+              questionCount: true,
+            },
+          },
           lessons: {
             orderBy: {
               position: "asc",
@@ -41,6 +49,22 @@ export async function adminGetCourse(id: string) {
               thumbnailKey: true,
               position: true,
               videoKey: true,
+              quizzes: {
+                where: { isChapterQuiz: false },
+                select: {
+                  id: true,
+                  _count: {
+                    select: {
+                      questions: true,
+                    },
+                  },
+                },
+              },
+              _count: {
+                select: {
+                  quizzes: true,
+                },
+              },
             },
           },
         },

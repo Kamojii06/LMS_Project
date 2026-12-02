@@ -86,3 +86,95 @@ export const lessonSchema = z.object({
 export type CourseSchemaType = z.infer<typeof courseSchema>;
 export type ChapterSchemaType = z.infer<typeof chapterSchema>;
 export type LessonSchemaType = z.infer<typeof lessonSchema>;
+
+export const quizDifficulties = ["Easy", "Medium", "Hard"] as const;
+export const quizOptionKeys = ["A", "B", "C", "D"] as const;
+
+export const quizSchema = z
+  .object({
+    title: z
+      .string()
+      .min(3, { message: "Quiz title must be at least 3 characters long" })
+      .max(120, { message: "Quiz title must be at most 120 characters long" }),
+    passCount: z
+      .number()
+      .int()
+      .min(1, { message: "Questions to pass must be at least 1" })
+      .max(200, { message: "At most 200 questions" }),
+    questionCount: z
+      .number()
+      .int()
+      .min(1, { message: "Must select at least 1 question" })
+      .max(200, { message: "At most 200 questions per attempt" }),
+    lessonId: z.string().uuid({ message: "Invalid lesson id" }),
+    courseId: z.string().uuid({ message: "Invalid course id" }),
+    prerequisiteQuizIds: z.array(z.string().uuid()).optional(),
+  })
+  .refine((data) => data.passCount <= data.questionCount, {
+    message: "Questions to pass cannot exceed total questions",
+    path: ["passCount"],
+  });
+
+export const chapterQuizSchema = z
+  .object({
+    title: z
+      .string()
+      .min(3, { message: "Quiz title must be at least 3 characters long" })
+      .max(120, { message: "Quiz title must be at most 120 characters long" }),
+    passCount: z
+      .number()
+      .int()
+      .min(1, { message: "Questions to pass must be at least 1" })
+      .max(200, { message: "At most 200 questions" }),
+    questionCount: z
+      .number()
+      .int()
+      .min(1, { message: "Total questions must be at least 1" })
+      .max(200, { message: "At most 200 questions per attempt" }),
+    chapterId: z.string().uuid({ message: "Invalid chapter id" }),
+    courseId: z.string().uuid({ message: "Invalid course id" }),
+  })
+  .refine((data) => data.passCount <= data.questionCount, {
+    message: "Questions to pass cannot exceed total questions",
+    path: ["passCount"],
+  });
+
+export const quizQuestionSchema = z.object({
+  quizId: z.string().uuid({ message: "Invalid quiz id" }),
+  courseId: z.string().uuid({ message: "Invalid course id" }),
+  lessonId: z.string().uuid({ message: "Invalid lesson id" }),
+  questionText: z
+    .string()
+    .min(3, { message: "Question text must be at least 3 characters long" }),
+  optionA: z.string().min(1, { message: "Option A is required" }),
+  optionB: z.string().min(1, { message: "Option B is required" }),
+  optionC: z.string().min(1, { message: "Option C is required" }),
+  optionD: z.string().min(1, { message: "Option D is required" }),
+  correctAnswer: z.enum(quizOptionKeys, {
+    message: "Correct answer must be A, B, C, or D",
+  }),
+  explanation: z.string().optional(),
+  difficulty: z.enum(quizDifficulties, {
+    message: "Difficulty is required",
+  }),
+});
+
+export const submitQuizAttemptSchema = z.object({
+  quizId: z.string().uuid(),
+  courseSlug: z.string().min(1),
+  answers: z
+    .array(
+      z.object({
+        questionId: z.string().uuid(),
+        selectedOption: z.enum(quizOptionKeys),
+      })
+    )
+    .min(1, { message: "At least one answer is required" }),
+});
+
+export type QuizSchemaType = z.infer<typeof quizSchema>;
+export type ChapterQuizSchemaType = z.infer<typeof chapterQuizSchema>;
+export type QuizQuestionSchemaType = z.infer<typeof quizQuestionSchema>;
+export type SubmitQuizAttemptSchemaType = z.infer<
+  typeof submitQuizAttemptSchema
+>;

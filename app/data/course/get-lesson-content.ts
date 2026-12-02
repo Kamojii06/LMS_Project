@@ -4,60 +4,116 @@ import { prisma } from "@/lib/db";
 import { notFound } from "next/navigation";
 
 export async function getLessonContent(lessonId: string) {
-    const session = await requireUser();
-    const lesson = await prisma.lesson.findUnique({
+  const session = await requireUser();
+  const lesson = await prisma.lesson.findUnique({
+    where: {
+      id: lessonId,
+    },
+    select: {
+      id: true,
+      title: true,
+      description: true,
+      thumbnailKey: true,
+      videoKey: true,
+      position: true,
+      lessonProgress: {
         where: {
-            id: lessonId,
+          userId: session.id,
         },
         select: {
-            id:true,
-            title:true,
-            description: true,
-            thumbnailKey: true,
-            videoKey: true,
-            position: true,
-            lessonProgress: {
-                where: {
-                    userId: session.id,
-                },
-                select: {
-                    completed: true,
-                    lessonId: true,
-                },
-            },
-            Chapter: {
-                select: {
-                    courseId: true,
-                    Course: {
-                        select: {
-                            slug: true,
-                        },
-                    },
-                },
-            },
+          completed: true,
+          lessonId: true,
         },
-    })
+      },
+      Chapter: {
+        select: {
+          id: true,
+          title: true,
+          position: true,
+          courseId: true,
+          Course: {
+            select: {
+              slug: true,
+            },
+          },
+        },
+      },
+    },
+  });
 
-    if (!lesson) {
-        return notFound();
-    }
+  if (!lesson) {
+    return notFound();
+  }
 
+  if (session.role !== "admin") {
     const enrollment = await prisma.enrollment.findUnique({
-        where: {
-            userId_courseId: {
-                userId: session.id,
-                courseId: lesson.Chapter.courseId,
-            },
+      where: {
+        userId_courseId: {
+          userId: session.id,
+          courseId: lesson.Chapter.courseId,
         },
-        select: {
-            status: true,
-        },
-    })
+      },
+      select: {
+        status: true,
+      },
+    });
 
     if (!enrollment || enrollment.status !== "Active") {
-        return notFound();
+      return notFound();
     }
-    return lesson;
+  }
+
+  const precedingChaptersWithQuiz = await prisma.chapter.findMany({
+    where: {
+      courseId: lesson.Chapter.courseId,
+      position: {
+        lt: lesson.Chapter.position,
+      },
+      chapterQuiz: {
+        isNot: null,
+      },
+    },
+    orderBy: {
+      position: "asc",
+    },
+    select: {
+      id: true,
+      title: true,
+      position: true,
+      chapterQuiz: {
+        select: {
+          id: true,
+          title: true,
+          masteries: {
+            where: {
+              userId: session.id,
+            },
+            select: {
+              hardPassed: true,
+            },
+          },
+        },
+      },
+    },
+  });
+
+  const blockingChapter = precedingChaptersWithQuiz.find(
+    (ch) => !ch.chapterQuiz?.masteries.some((m) => m.hardPassed)
+  );
+
+  const lockedByChapterQuiz =
+    blockingChapter && blockingChapter.chapterQuiz
+      ? {
+          quizId: blockingChapter.chapterQuiz.id,
+          quizTitle: blockingChapter.chapterQuiz.title,
+          chapterTitle: blockingChapter.title,
+        }
+      : null;
+
+  return {
+    ...lesson,
+    lockedByChapterQuiz,
+  };
 }
 
-export type LessonContentType = Awaited<ReturnType<typeof getLessonContent>>
+export type LessonContentType = Awaited<ReturnType<typeof getLessonContent>>;

@@ -1,0 +1,587 @@
+"use client";
+
+import { QuizPlaySessionData } from "@/app/data/quiz/get-student-quiz-data";
+import { Badge } from "@/components/ui/badge";
+import { Button, buttonVariants } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Progress } from "@/components/ui/progress";
+import { tryCatch } from "@/hooks/try-catch";
+import { useConfetti } from "@/hooks/use-confetti";
+import {
+  QUIZ_OPTION_KEYS,
+  QuizDifficultyLevel,
+  QuizOptionKey,
+} from "@/lib/adaptive-quiz";
+import { cn } from "@/lib/utils";
+import {
+  ArrowLeft,
+  ArrowRight,
+  CheckCircle2,
+  Lightbulb,
+  Loader2,
+  RotateCcw,
+  XCircle,
+} from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useState, useTransition } from "react";
+import { toast } from "sonner";
+import {
+  submitQuizAttemptAction,
+  SubmitQuizAttemptResponse,
+} from "../actions";
+
+type ReadyQuizSession = Extract<QuizPlaySessionData, { status: "ready" }>;
+
+interface QuizletLearnPlayerProps {
+  courseSlug: string;
+  quiz: ReadyQuizSession["quiz"];
+  questions: ReadyQuizSession["questions"];
+}
+
+const difficultyStyles: Record<QuizDifficultyLevel, string> = {
+  Easy: "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
+  Medium:
+    "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400",
+  Hard: "border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-400",
+};
+
+export function QuizletLearnPlayer({
+  courseSlug,
+  quiz,
+  questions,
+}: QuizletLearnPlayerProps) {
+  const router = useRouter();
+  const { triggerConfetti } = useConfetti();
+  const [submitting, startSubmitTransition] = useTransition();
+
+  const [currentIndex, setCurrentIndex] = useState(0);
+  const [selectedOption, setSelectedOption] = useState<QuizOptionKey | null>(
+    null
+  );
+  const [recordedAnswers, setRecordedAnswers] = useState<
+    { questionId: string; selectedOption: QuizOptionKey; isCorrect: boolean }[]
+  >([]);
+  const [submissionResult, setSubmissionResult] = useState<Extract<
+    SubmitQuizAttemptResponse,
+    { status: "success" }
+  > | null>(null);
+
+  const currentQuestion = questions[currentIndex];
+  const isAnswered = selectedOption !== null;
+  const isLastQuestion = currentIndex === questions.length - 1;
+
+  const correctSoFar = recordedAnswers.filter((a) => a.isCorrect).length;
+  const wrongSoFar = recordedAnswers.length - correctSoFar;
+  const progressPercent = Math.round(
+    (recordedAnswers.length / Math.max(questions.length, 1)) * 100
+  );
+
+  const backHref = quiz.fallbackLessonId
+    ? `/dashboard/${courseSlug}/${quiz.fallbackLessonId}`
+    : `/dashboard/${courseSlug}/mastery`;
+
+  const handleSelectOption = useCallback(
+    (option: QuizOptionKey) => {
+      if (selectedOption !== null || !currentQuestion || submitting) return;
+
+      const isCorrect =
+        option.toUpperCase() === currentQuestion.correctAnswer.toUpperCase();
+      setSelectedOption(option);
+      setRecordedAnswers((prev) => [
+        ...prev,
+        {
+          questionId: currentQuestion.id,
+          selectedOption: option,
+          isCorrect,
+        },
+      ]);
+    },
+    [selectedOption, currentQuestion, submitting]
+  );
+
+  const handleNextOrFinish = useCallback(() => {
+    if (!isAnswered || submitting) return;
+
+    if (!isLastQuestion) {
+      setCurrentIndex((prev) => prev + 1);
+      setSelectedOption(null);
+      return;
+    }
+
+    startSubmitTransition(async () => {
+      const { data: res, error } = await tryCatch(
+        submitQuizAttemptAction({
+          quizId: quiz.id,
+          courseSlug,
+          answers: recordedAnswers.map((a) => ({
+            questionId: a.questionId,
+            selectedOption: a.selectedOption,
+          })),
+        })
+      );
+
+      if (error || !res) {
+        toast.error("Failed to save attempt");
+        return;
+      }
+
+      if (res.status === "error") {
+        toast.error(res.message);
+        return;
+      }
+
+      setSubmissionResult(res);
+      if (res.transition.passedLevel) {
+        triggerConfetti();
+      }
+    });
+  }, [
+    isAnswered,
+    submitting,
+    isLastQuestion,
+    quiz.id,
+    courseSlug,
+    recordedAnswers,
+    triggerConfetti,
+  ]);
+
+  useEffect(() => {
+    if (submissionResult) return;
+
+    function onKeyDown(e: KeyboardEvent) {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      if (!isAnswered) {
+        const keyUpper = e.key.toUpperCase();
+        if (keyUpper === "1" || keyUpper === "A") {
+          e.preventDefault();
+          handleSelectOption("A");
+        } else if (keyUpper === "2" || keyUpper === "B") {
+          e.preventDefault();
+          handleSelectOption("B");
+        } else if (keyUpper === "3" || keyUpper === "C") {
+          e.preventDefault();
+          handleSelectOption("C");
+        } else if (keyUpper === "4" || keyUpper === "D") {
+          e.preventDefault();
+          handleSelectOption("D");
+        }
+      } else if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        handleNextOrFinish();
+      }
+    }
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isAnswered, submissionResult, handleSelectOption, handleNextOrFinish]);
+
+  if (submissionResult) {
+    const {
+      correctCount,
+      totalQuestions,
+      requiredCorrect,
+      transition,
+      newlyUnlockedQuizzes,
+      unlockedNextChapter,
+    } = submissionResult;
+    const passed = transition.passedLevel;
+
+    return (
+      <div className="max-w-2xl mx-auto space-y-6 pb-12">
+        <Card className="overflow-hidden py-0 gap-0">
+          <CardHeader className="py-7 border-b text-center space-y-2">
+            <div
+              className={cn(
+                "mx-auto flex size-13 items-center justify-center rounded-full",
+                passed
+                  ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                  : "bg-muted text-muted-foreground"
+              )}
+            >
+              {passed ? (
+                <CheckCircle2 className="size-7" />
+              ) : (
+                <RotateCcw className="size-6" />
+              )}
+            </div>
+
+            <CardTitle className="text-3xl font-bold">
+              {correctCount} / {totalQuestions}
+            </CardTitle>
+
+            <CardDescription className="text-sm">
+              {passed ? "Passed" : `Need ${requiredCorrect}/${totalQuestions}`}
+            </CardDescription>
+          </CardHeader>
+
+          <CardContent className="p-5 space-y-4">
+            {unlockedNextChapter && (
+              <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3 flex items-center justify-between gap-3">
+                <p className="text-sm font-medium">
+                  Unlocked: {unlockedNextChapter.title}
+                </p>
+                <Link
+                  href={
+                    unlockedNextChapter.firstLessonId
+                      ? `/dashboard/${courseSlug}/${unlockedNextChapter.firstLessonId}`
+                      : `/dashboard/${courseSlug}/mastery`
+                  }
+                  className={buttonVariants({ size: "sm" })}
+                >
+                  Continue
+                  <ArrowRight className="size-4 ml-1" />
+                </Link>
+              </div>
+            )}
+
+            {newlyUnlockedQuizzes.length > 0 && (
+              <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3 space-y-2">
+                {newlyUnlockedQuizzes.map((uq) => (
+                  <div
+                    key={uq.id}
+                    className="flex items-center justify-between gap-2 text-sm"
+                  >
+                    <span className="font-medium">Unlocked: {uq.title}</span>
+                    <Link
+                      href={`/dashboard/${courseSlug}/quiz/${uq.id}`}
+                      className={buttonVariants({ size: "xs" })}
+                    >
+                      Start
+                    </Link>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <Link
+                href={backHref}
+                className={buttonVariants({ variant: "outline" })}
+              >
+                <ArrowLeft className="size-4 mr-1.5" />
+                Back
+              </Link>
+
+              <Button
+                type="button"
+                onClick={() =>
+                  router.push(
+                    `/dashboard/${courseSlug}/quiz/${quiz.id}?retry=${Date.now()}`
+                  )
+                }
+              >
+                <RotateCcw className="size-4 mr-1.5" />
+                Retry
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Review Answers</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {questions.map((q, idx) => {
+              const userAns = recordedAnswers.find(
+                (a) => a.questionId === q.id
+              );
+              const isCorrect = userAns?.isCorrect ?? false;
+
+              return (
+                <div
+                  key={q.id}
+                  className={cn(
+                    "rounded-lg border p-4 space-y-2 text-sm",
+                    isCorrect
+                      ? "border-emerald-500/30 bg-emerald-500/5"
+                      : "border-rose-500/30 bg-rose-500/5"
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-medium text-muted-foreground">
+                        #{idx + 1}
+                      </span>
+                      <Badge
+                        variant="outline"
+                        className={cn(
+                          "text-[10px] py-0",
+                          difficultyStyles[q.difficulty]
+                        )}
+                      >
+                        {q.difficulty}
+                      </Badge>
+                    </div>
+                    {isCorrect ? (
+                      <CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400" />
+                    ) : (
+                      <XCircle className="size-4 text-rose-600 dark:text-rose-400" />
+                    )}
+                  </div>
+
+                  <p className="font-medium">{q.questionText}</p>
+
+                  <div className="text-xs space-y-1.5 pt-1">
+                    <p className="text-muted-foreground">
+                      Your answer:{" "}
+                      <span className="font-medium text-foreground">
+                        {userAns
+                          ? `${userAns.selectedOption}. ${
+                              q.options[userAns.selectedOption]
+                            }`
+                          : "None"}
+                      </span>
+                    </p>
+
+                    {!isCorrect && (
+                      <>
+                        <p className="text-emerald-700 dark:text-emerald-400 font-medium">
+                          Correct: {q.correctAnswer}.{" "}
+                          {q.options[q.correctAnswer]}
+                        </p>
+                        {q.explanation && (
+                          <p className="rounded-md bg-background/80 border px-3 py-2 text-muted-foreground leading-relaxed">
+                            {q.explanation}
+                          </p>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
+  const chosenIsCorrect =
+    selectedOption !== null &&
+    selectedOption.toUpperCase() ===
+      currentQuestion.correctAnswer.toUpperCase();
+
+  return (
+    <div className="max-w-2xl mx-auto space-y-6 pb-12">
+      <div className="space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Link
+              href={backHref}
+              className={buttonVariants({ variant: "outline", size: "icon-sm" })}
+              aria-label="Back"
+            >
+              <ArrowLeft className="size-4" />
+            </Link>
+            <h1 className="font-semibold text-base md:text-lg truncate">
+              {quiz.title}
+            </h1>
+          </div>
+
+          <div className="flex items-center gap-2 text-xs font-medium shrink-0">
+            <span className="text-emerald-600 dark:text-emerald-400">
+              {correctSoFar} correct
+            </span>
+            <span className="text-muted-foreground">•</span>
+            <span className="text-rose-600 dark:text-rose-400">
+              {wrongSoFar} wrong
+            </span>
+          </div>
+        </div>
+
+        <div className="space-y-1">
+          <div className="flex items-center justify-between text-xs text-muted-foreground">
+            <span>
+              {currentIndex + 1} / {questions.length}
+            </span>
+            <span>{progressPercent}%</span>
+          </div>
+          <Progress value={progressPercent} className="h-1.5" />
+        </div>
+      </div>
+
+      <Card className="py-0 gap-0 overflow-hidden">
+        <CardHeader className="py-5 px-6 border-b">
+          <div className="flex items-center justify-between gap-2 mb-1">
+            <span className="text-xs font-medium text-muted-foreground">
+              Question {currentIndex + 1}
+            </span>
+            <Badge
+              variant="outline"
+              className={cn(
+                "text-[11px]",
+                difficultyStyles[currentQuestion.difficulty]
+              )}
+            >
+              {currentQuestion.difficulty}
+            </Badge>
+          </div>
+          <p className="text-lg font-semibold leading-relaxed text-foreground">
+            {currentQuestion.questionText}
+          </p>
+        </CardHeader>
+
+        <CardContent className="p-6 space-y-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {QUIZ_OPTION_KEYS.map((optKey) => {
+              const isThisSelected = selectedOption === optKey;
+              const isThisTrueAnswer =
+                currentQuestion.correctAnswer.toUpperCase() === optKey;
+
+              let cardStyle =
+                "border-border bg-background hover:border-primary hover:bg-accent/40 cursor-pointer";
+
+              if (isAnswered) {
+                if (isThisTrueAnswer) {
+                  cardStyle =
+                    "border-emerald-500 bg-emerald-500/10 text-emerald-900 dark:text-emerald-200";
+                } else if (isThisSelected && !isThisTrueAnswer) {
+                  cardStyle =
+                    "border-rose-500 bg-rose-500/10 text-rose-900 dark:text-rose-200";
+                } else {
+                  cardStyle = "border-border bg-muted/20 opacity-55";
+                }
+              }
+
+              return (
+                <button
+                  key={optKey}
+                  type="button"
+                  disabled={isAnswered || submitting}
+                  onClick={() => handleSelectOption(optKey)}
+                  className={cn(
+                    "group flex items-start gap-3 rounded-lg border p-3.5 text-left transition-colors",
+                    cardStyle
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "flex size-6 shrink-0 items-center justify-center rounded-md border text-xs font-semibold",
+                      isAnswered && isThisTrueAnswer
+                        ? "border-emerald-600 bg-emerald-600 text-white"
+                        : isAnswered && isThisSelected && !isThisTrueAnswer
+                        ? "border-rose-600 bg-rose-600 text-white"
+                        : "border-border bg-muted text-muted-foreground group-hover:border-primary group-hover:text-primary"
+                    )}
+                  >
+                    {optKey}
+                  </span>
+
+                  <span className="flex-1 text-sm leading-snug pt-0.5">
+                    {currentQuestion.options[optKey]}
+                  </span>
+
+                  {isAnswered && isThisTrueAnswer && (
+                    <CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-1" />
+                  )}
+                  {isAnswered && isThisSelected && !isThisTrueAnswer && (
+                    <XCircle className="size-4 text-rose-600 dark:text-rose-400 shrink-0 mt-1" />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          {isAnswered && (
+            <div
+              className={cn(
+                "rounded-lg border p-4 space-y-3 animate-in fade-in-50",
+                chosenIsCorrect
+                  ? "border-emerald-500/40 bg-emerald-500/10"
+                  : "border-rose-500/40 bg-rose-500/10"
+              )}
+            >
+              {chosenIsCorrect ? (
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-sm font-medium text-emerald-800 dark:text-emerald-300">
+                    Correct!
+                  </span>
+
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={submitting}
+                    onClick={handleNextOrFinish}
+                  >
+                    {submitting ? (
+                      <>
+                        <Loader2 className="size-4 animate-spin mr-1.5" />
+                        Saving...
+                      </>
+                    ) : isLastQuestion ? (
+                      "Finish"
+                    ) : (
+                      <>
+                        Next
+                        <ArrowRight className="size-4 ml-1" />
+                      </>
+                    )}
+                  </Button>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <div className="space-y-1.5 text-sm">
+                    <p className="font-medium text-rose-800 dark:text-rose-300">
+                      Correct:{" "}
+                      <strong>
+                        {currentQuestion.correctAnswer}.{" "}
+                        {currentQuestion.options[currentQuestion.correctAnswer]}
+                      </strong>
+                    </p>
+
+                    {currentQuestion.explanation && (
+                      <div className="flex items-start gap-2 rounded-md bg-background/85 border px-3 py-2 text-xs text-muted-foreground leading-relaxed">
+                        <Lightbulb className="size-3.5 text-amber-500 shrink-0 mt-0.5" />
+                        <span>{currentQuestion.explanation}</span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex justify-end">
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={submitting}
+                      onClick={handleNextOrFinish}
+                    >
+                      {submitting ? (
+                        <>
+                          <Loader2 className="size-4 animate-spin mr-1.5" />
+                          Saving...
+                        </>
+                      ) : isLastQuestion ? (
+                        "Finish"
+                      ) : (
+                        <>
+                          Continue
+                          <ArrowRight className="size-4 ml-1" />
+                        </>
+                      )}
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

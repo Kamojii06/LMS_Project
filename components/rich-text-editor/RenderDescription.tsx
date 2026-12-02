@@ -1,13 +1,16 @@
 "use client";
 
-import { useMemo } from "react";
+import { TextAlign } from "@tiptap/extension-text-align";
 import { generateHTML } from "@tiptap/html";
 import { type JSONContent } from "@tiptap/react";
-import { TextAlign } from "@tiptap/extension-text-align";
 import { StarterKit } from "@tiptap/starter-kit";
 import parse from "html-react-parser";
+import { useMemo } from "react";
+import { RichTextImage } from "./image-extension";
 
-function normalizeContent(input: JSONContent | string | null | undefined): JSONContent | null {
+function normalizeContent(
+  input: JSONContent | string | null | undefined
+): JSONContent | null {
   if (!input) return null;
   if (typeof input === "object") return input;
 
@@ -42,6 +45,7 @@ export function RenderDescription({
     try {
       return generateHTML(doc, [
         StarterKit,
+        RichTextImage,
         TextAlign.configure({
           types: ["heading", "paragraph"],
         }),
@@ -56,7 +60,7 @@ export function RenderDescription({
   }
 
   return (
-    <div className="prose dark:prose-invert max-w-none prose-li:marker:text-primary">
+    <div className="prose dark:prose-invert max-w-none prose-li:marker:text-primary prose-img:rounded-lg">
       {parse(output)}
     </div>
   );

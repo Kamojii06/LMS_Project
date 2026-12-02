@@ -1,74 +1,65 @@
-import { adminGetDashboardStats } from "@/app/data/admin/admin-get-dashboard-stats"
+import { adminGetDashboardStats } from "@/app/data/admin/admin-get-dashboard-stats";
 import {
   Card,
   CardDescription,
-  CardFooter,
   CardHeader,
   CardTitle,
-} from "@/components/ui/card"
-import { ListX, Book, ShoppingCart, UsersRound } from "lucide-react"
+} from "@/components/ui/card";
+import { Book, FileText, ShoppingCart, UsersRound } from "lucide-react";
 
 export async function SectionCards() {
-  const {totalSignups, totalCustomers, totalCourses, totalLessons} = await adminGetDashboardStats();
+  const { totalSignups, totalCustomers, totalCourses, totalLessons } =
+    await adminGetDashboardStats();
 
   return (
     <div className="grid grid-cols-1 gap-4 *:data-[slot=card]:bg-linear-to-t *:data-[slot=card]:from-primary/5 *:data-[slot=card]:to-card *:data-[slot=card]:shadow-xs @xl/main:grid-cols-2 @5xl/main:grid-cols-4 dark:*:data-[slot=card]:bg-card">
       <Card className="@container/card">
-        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-          <div>
+        <CardHeader className="flex flex-row items-center justify-between space-y-0">
+          <div className="space-y-1">
             <CardDescription>Total Signups</CardDescription>
             <CardTitle className="text-2xl font-semibold tabular-nums @[250px]/card:text-3xl">
               {totalSignups}
             </CardTitle>
           </div>
-          <UsersRound className="size-6 text-muted-foreground" />
+          <UsersRound className="size-6 text-muted-foreground shrink-0" />
         </CardHeader>
-        <CardFooter className="flex-col items-start gap-1.5 text-sm">
-          <p className="text-muted-foreground">Registered users on the platform</p>
-        </CardFooter>
       </Card>
+
       <Card className="@container/card">
-        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-          <div>
+        <CardHeader className="flex flex-row items-center justify-between space-y-0">
+          <div className="space-y-1">
             <CardDescription>Total Customers</CardDescription>
             <CardTitle className="text-2xl font-semibold tabular-nums @[250px]/card:text-3xl">
               {totalCustomers}
             </CardTitle>
           </div>
-          <ShoppingCart className="size-6 text-muted-foreground" />
+          <ShoppingCart className="size-6 text-muted-foreground shrink-0" />
         </CardHeader>
-        <CardFooter className="flex-col items-start gap-1.5 text-sm">
-          <p className="text-muted-foreground">Users who have enrolled in courses</p>
-        </CardFooter>
       </Card>
+
       <Card className="@container/card">
-        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-          <div>
+        <CardHeader className="flex flex-row items-center justify-between space-y-0">
+          <div className="space-y-1">
             <CardDescription>Total Courses</CardDescription>
             <CardTitle className="text-2xl font-semibold tabular-nums @[250px]/card:text-3xl">
               {totalCourses}
             </CardTitle>
           </div>
-          <Book className="size-6 text-muted-foreground" />
+          <Book className="size-6 text-muted-foreground shrink-0" />
         </CardHeader>
-        <CardFooter className="flex-col items-start gap-1.5 text-sm">
-          <p className="text-muted-foreground">Available courses on the platform</p>
-        </CardFooter>
       </Card>
+
       <Card className="@container/card">
-        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-          <div>
+        <CardHeader className="flex flex-row items-center justify-between space-y-0">
+          <div className="space-y-1">
             <CardDescription>Total Lessons</CardDescription>
             <CardTitle className="text-2xl font-semibold tabular-nums @[250px]/card:text-3xl">
               {totalLessons}
             </CardTitle>
           </div>
-          <ListX className="size-6 text-muted-foreground"/>
+          <FileText className="size-6 text-muted-foreground shrink-0" />
         </CardHeader>
-        <CardFooter className="flex-col items-start gap-1.5 text-sm">
-          <p className="text-muted-foreground">Total learning contents available</p>
-        </CardFooter>
       </Card>
     </div>
-  )
+  );
 }

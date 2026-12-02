@@ -16,32 +16,37 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const [courseWithThumb, lessonWithMedia] = await Promise.all([
-      prisma.course.findFirst({
-        where: { fileKey: key },
-        select: { id: true, status: true },
-      }),
-      prisma.lesson.findFirst({
-        where: {
-          OR: [{ videoKey: key }, { thumbnailKey: key }],
-        },
-        select: {
-          id: true,
-          Chapter: {
-            select: {
-              courseId: true,
+    const isRichTextImage = key.startsWith("richtext/");
+
+    const [courseWithThumb, lessonWithMedia] = isRichTextImage
+      ? [null, null]
+      : await Promise.all([
+          prisma.course.findFirst({
+            where: { fileKey: key },
+            select: { id: true, status: true },
+          }),
+          prisma.lesson.findFirst({
+            where: {
+              OR: [{ videoKey: key }, { thumbnailKey: key }],
             },
-          },
-        },
-      }),
-    ]);
+            select: {
+              id: true,
+              Chapter: {
+                select: {
+                  courseId: true,
+                },
+              },
+            },
+          }),
+        ]);
 
-    const isPublicCourseThumbnail =
-      !!courseWithThumb &&
-      courseWithThumb.status === "Published" &&
-      !lessonWithMedia;
+    const isPublicAsset =
+      isRichTextImage ||
+      (!!courseWithThumb &&
+        courseWithThumb.status === "Published" &&
+        !lessonWithMedia);
 
-    if (!isPublicCourseThumbnail) {
+    if (!isPublicAsset) {
       const session = await auth.api.getSession({
         headers: req.headers,
       });
@@ -89,7 +94,7 @@ export async function GET(req: NextRequest) {
     const response = NextResponse.redirect(signedUrl, 302);
     response.headers.set(
       "Cache-Control",
-      isPublicCourseThumbnail ? "public, max-age=3000" : "no-store"
+      isPublicAsset ? "public, max-age=3000" : "no-store"
     );
     return response;
   } catch {

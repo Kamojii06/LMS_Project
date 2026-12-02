@@ -151,6 +151,12 @@ export default async function SlugPage({ params }: { params: Params }) {
                                 Lesson {lessonIndex + 1}
                               </p>
                             </div>
+                            {lesson._count.quizzes > 0 && (
+                              <Badge variant="secondary" className="text-xs">
+                                {lesson._count.quizzes}{" "}
+                                {lesson._count.quizzes === 1 ? "Quiz" : "Quizzes"}
+                              </Badge>
+                            )}
                           </div>
                         ))}
                       </div>

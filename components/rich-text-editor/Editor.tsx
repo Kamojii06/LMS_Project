@@ -1,9 +1,11 @@
 "use client";
 
+import TextAlign from "@tiptap/extension-text-align";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
+import { toast } from "sonner";
+import { RichTextImage, uploadRichTextImage } from "./image-extension";
 import { Menubar } from "./Menubar";
-import TextAlign from "@tiptap/extension-text-align";
 
 interface RichTextEditorField {
   value?: string;
@@ -14,6 +16,7 @@ export function RichTextEditor({ field }: { field: RichTextEditorField }) {
   const editor = useEditor({
     extensions: [
       StarterKit,
+      RichTextImage,
       TextAlign.configure({
         types: ["heading", "paragraph"],
       }),
@@ -23,12 +26,72 @@ export function RichTextEditor({ field }: { field: RichTextEditorField }) {
         class:
           "tiptap min-h-[300px] p-4 focus:outline-none !w-full !max-w-none text-foreground",
       },
+      handlePaste: (view, event) => {
+        const files = Array.from(event.clipboardData?.files ?? []);
+        const imageFile = files.find((f) => f.type.startsWith("image/"));
+        if (!imageFile) return false;
+
+        event.preventDefault();
+        toast.promise(
+          uploadRichTextImage(imageFile).then((src) => {
+            const node = view.state.schema.nodes.image?.create({
+              src,
+              alt: imageFile.name,
+            });
+            if (node) {
+              const tr = view.state.tr.replaceSelectionWith(node);
+              view.dispatch(tr);
+            }
+          }),
+          {
+            loading: "Uploading image...",
+            success: "Image added",
+            error: (err) =>
+              err instanceof Error ? err.message : "Failed to upload image",
+          }
+        );
+        return true;
+      },
+      handleDrop: (view, event) => {
+        const files = Array.from(event.dataTransfer?.files ?? []);
+        const imageFile = files.find((f) => f.type.startsWith("image/"));
+        if (!imageFile) return false;
+
+        event.preventDefault();
+        toast.promise(
+          uploadRichTextImage(imageFile).then((src) => {
+            const node = view.state.schema.nodes.image?.create({
+              src,
+              alt: imageFile.name,
+            });
+            if (node) {
+              const coords = view.posAtCoords({
+                left: event.clientX,
+                top: event.clientY,
+              });
+              const tr = coords
+                ? view.state.tr.insert(coords.pos, node)
+                : view.state.tr.replaceSelectionWith(node);
+              view.dispatch(tr);
+            }
+          }),
+          {
+            loading: "Uploading image...",
+            success: "Image added",
+            error: (err) =>
+              err instanceof Error ? err.message : "Failed to upload image",
+          }
+        );
+        return true;
+      },
     },
     immediatelyRender: false,
     shouldRerenderOnTransaction: true,
     onUpdate: ({ editor }) => {
-      const text = editor.getText().trim();
-      field.onChange(text.length === 0 ? "" : JSON.stringify(editor.getJSON()));
+      const jsonStr = JSON.stringify(editor.getJSON());
+      const hasText = editor.getText().trim().length > 0;
+      const hasImage = jsonStr.includes('"type":"image"');
+      field.onChange(!hasText && !hasImage ? "" : jsonStr);
     },
     content: (() => {
       if (!field.value) return "";
@@ -54,6 +117,7 @@ export function RichTextEditor({ field }: { field: RichTextEditorField }) {
             .tiptap ul { list-style-type: disc !important; padding-left: 1.5rem !important; margin: 1rem 0 !important; }
             .tiptap ol { list-style-type: decimal !important; padding-left: 1.5rem !important; margin: 1rem 0 !important; }
             .tiptap p { margin: 0.5rem 0 !important; }
+            .tiptap img { max-width: 100%; height: auto; border-radius: 0.5rem; margin: 0.75rem 0; }
           `,
         }}
       />

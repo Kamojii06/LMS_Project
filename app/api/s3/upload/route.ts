@@ -17,6 +17,7 @@ export const fileUploadSchema = z
     contentType: z.string().min(1, { message: "Content type is required" }),
     size: z.number().min(1, { message: "Size is required" }),
     isImage: z.boolean(),
+    isRichText: z.boolean().optional(),
   })
   .superRefine((data, ctx) => {
     if (data.isImage) {
@@ -95,9 +96,13 @@ export async function POST(request: Request) {
       );
     }
 
-    const { fileName, contentType, size } = validation.data;
+    const { fileName, contentType, size, isImage, isRichText } =
+      validation.data;
     const sanitizedName = fileName.replace(/[^\w.\- ]+/g, "_");
-    const uniqueKey = `${uuidv4()}-${sanitizedName}`;
+    const uniqueKey =
+      isImage && isRichText
+        ? `richtext/${uuidv4()}-${sanitizedName}`
+        : `${uuidv4()}-${sanitizedName}`;
 
     const command = new PutObjectCommand({
       Bucket: env.NEXT_PUBLIC_S3_BUCKET_NAME_IMAGES,

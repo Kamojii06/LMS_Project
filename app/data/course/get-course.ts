@@ -38,6 +38,11 @@ export async function getIndividualCourse(slug: string) {
               id: true,
               title: true,
               position: true,
+              _count: {
+                select: {
+                  quizzes: true,
+                },
+              },
             },
             orderBy: {
               position: "asc",
