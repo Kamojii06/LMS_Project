@@ -26,8 +26,10 @@ npm install -g pnpm
 ## Coding
 
 ```powershell
-git pull --recurse-submodules
+git pull
+git submodule update --init --recursive
 pnpm install
+pnpm prisma generate
 pnpm run dev
 ```
 
