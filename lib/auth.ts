@@ -17,14 +17,22 @@ export const auth = betterAuth({
         github: {
             clientId: env.AUTH_GITHUB_CLIENT_ID,
             clientSecret: env.AUTH_GITHUB_SECRET,
-        }
+        },
+        ...(env.AUTH_GOOGLE_CLIENT_ID && env.AUTH_GOOGLE_CLIENT_SECRET
+            ? {
+                google: {
+                    clientId: env.AUTH_GOOGLE_CLIENT_ID,
+                    clientSecret: env.AUTH_GOOGLE_CLIENT_SECRET,
+                },
+            }
+            : {}),
     },
 
     plugins: [
         emailOTP({
             async sendVerificationOTP({email, otp}) {
                 const { error } = await resend.emails.send({
-                    from: 'LMS <onboarding@resend.dev>',
+                    from: env.EMAIL_FROM || 'LMS <onboarding@resend.dev>',
                     to: [email],
                     subject: 'LMS - Verify your email',
                     html: `<p>Your OTP is <strong>${otp}</strong></p>`
@@ -32,7 +40,7 @@ export const auth = betterAuth({
 
                 if (error) {
                     console.error("Failed to send verification OTP:", error);
-                    throw new Error("Failed to send verification email");
+                    throw new Error(error.message || "Failed to send verification email");
                 }
             },
         }),
