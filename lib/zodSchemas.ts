@@ -89,6 +89,11 @@ export type LessonSchemaType = z.infer<typeof lessonSchema>;
 
 export const quizDifficulties = ["Easy", "Medium", "Hard"] as const;
 export const quizOptionKeys = ["A", "B", "C", "D"] as const;
+export const quizQuestionTypes = [
+  "MULTIPLE_CHOICE",
+  "HANDWRITING",
+  "TEXT_INPUT",
+] as const;
 
 export const quizSchema = z
   .object({
@@ -139,25 +144,71 @@ export const chapterQuizSchema = z
     path: ["passCount"],
   });
 
-export const quizQuestionSchema = z.object({
-  quizId: z.string().uuid({ message: "Invalid quiz id" }),
-  courseId: z.string().uuid({ message: "Invalid course id" }),
-  lessonId: z.string().uuid({ message: "Invalid lesson id" }),
-  questionText: z
-    .string()
-    .min(3, { message: "Question text must be at least 3 characters long" }),
-  optionA: z.string().min(1, { message: "Option A is required" }),
-  optionB: z.string().min(1, { message: "Option B is required" }),
-  optionC: z.string().min(1, { message: "Option C is required" }),
-  optionD: z.string().min(1, { message: "Option D is required" }),
-  correctAnswer: z.enum(quizOptionKeys, {
-    message: "Correct answer must be A, B, C, or D",
-  }),
-  explanation: z.string().optional(),
-  difficulty: z.enum(quizDifficulties, {
-    message: "Difficulty is required",
-  }),
-});
+export const quizQuestionSchema = z
+  .object({
+    quizId: z.string().uuid({ message: "Invalid quiz id" }),
+    courseId: z.string().uuid({ message: "Invalid course id" }),
+    lessonId: z.string().uuid({ message: "Invalid lesson id" }),
+    questionType: z.enum(quizQuestionTypes).default("MULTIPLE_CHOICE"),
+    questionText: z
+      .string()
+      .min(1, { message: "Question text is required" }),
+    optionA: z.string().optional(),
+    optionB: z.string().optional(),
+    optionC: z.string().optional(),
+    optionD: z.string().optional(),
+    correctAnswer: z.string().min(1, { message: "Answer is required" }),
+    isCritical: z.boolean().optional().default(false),
+    explanation: z.string().optional(),
+    difficulty: z.enum(quizDifficulties, {
+      message: "Difficulty is required",
+    }),
+  })
+  .superRefine((data, ctx) => {
+    if (data.questionType === "MULTIPLE_CHOICE") {
+      if (!data.optionA?.trim()) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Option A is required",
+          path: ["optionA"],
+        });
+      }
+      if (!data.optionB?.trim()) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Option B is required",
+          path: ["optionB"],
+        });
+      }
+      if (!data.optionC?.trim()) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Option C is required",
+          path: ["optionC"],
+        });
+      }
+      if (!data.optionD?.trim()) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Option D is required",
+          path: ["optionD"],
+        });
+      }
+      if (!quizOptionKeys.includes(data.correctAnswer as "A" | "B" | "C" | "D")) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Correct answer must be A, B, C, or D",
+          path: ["correctAnswer"],
+        });
+      }
+    } else if (!data.correctAnswer.trim()) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Target answer is required",
+        path: ["correctAnswer"],
+      });
+    }
+  });
 
 export const submitQuizAttemptSchema = z.object({
   quizId: z.string().uuid(),
@@ -166,7 +217,8 @@ export const submitQuizAttemptSchema = z.object({
     .array(
       z.object({
         questionId: z.string().uuid(),
-        selectedOption: z.enum(quizOptionKeys),
+        selectedOption: z.enum(quizOptionKeys).optional(),
+        textAnswer: z.string().optional(),
       })
     )
     .min(1, { message: "At least one answer is required" }),

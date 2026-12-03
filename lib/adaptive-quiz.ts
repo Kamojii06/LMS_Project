@@ -4,7 +4,223 @@ export type QuizDifficultyLevel = (typeof QUIZ_DIFFICULTIES)[number];
 export const QUIZ_OPTION_KEYS = ["A", "B", "C", "D"] as const;
 export type QuizOptionKey = (typeof QUIZ_OPTION_KEYS)[number];
 
+export const QUESTION_TYPES = [
+  "MULTIPLE_CHOICE",
+  "HANDWRITING",
+  "TEXT_INPUT",
+] as const;
+export type QuestionType = (typeof QUESTION_TYPES)[number];
+
 export type QuizOptionsMap = Record<QuizOptionKey, string>;
+
+export interface PromptSegment {
+  text: string;
+  highlighted: boolean;
+}
+
+export function parsePromptSegments(prompt: string): PromptSegment[] {
+  if (!prompt) return [];
+  const hasSquareBrackets = /\[[^\]]+\]|［[^］]+］/.test(prompt);
+  const regex = hasSquareBrackets
+    ? /\[([^\]]+)\]|［([^］]+)］/g
+    : /「([^」]+)」/g;
+
+  const segments: PromptSegment[] = [];
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = regex.exec(prompt)) !== null) {
+    if (match.index > lastIndex) {
+      segments.push({
+        text: prompt.slice(lastIndex, match.index),
+        highlighted: false,
+      });
+    }
+    const inner = match[1] ?? match[2] ?? "";
+    segments.push({
+      text: inner,
+      highlighted: true,
+    });
+    lastIndex = regex.lastIndex;
+  }
+
+  if (lastIndex < prompt.length) {
+    segments.push({
+      text: prompt.slice(lastIndex),
+      highlighted: false,
+    });
+  }
+
+  return segments.length > 0 ? segments : [{ text: prompt, highlighted: false }];
+}
+
+export function splitTargetCharacters(answer: string): string[] {
+  return Array.from(answer.normalize("NFKC").replace(/\s+/g, ""));
+}
+
+export function normalizeTextAnswer(text: string): string {
+  return text.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+export function isTextAnswerCorrect(
+  submitted: string,
+  expected: string
+): boolean {
+  const normSub = normalizeTextAnswer(submitted);
+  const normExp = normalizeTextAnswer(expected);
+  if (!normSub || !normExp) return false;
+  if (normSub === normExp) return true;
+  // For CJK / Kana strings, ignore spaces between characters
+  const compactSub = normSub.replace(/\s+/g, "");
+  const compactExp = normExp.replace(/\s+/g, "");
+  return compactSub === compactExp && /[^\x00-\x7F]/.test(compactExp);
+}
+
+const LOOKALIKE_CHAR_GROUPS: string[][] = [
+  ["日", "曰"],
+  ["口", "ロ", "囗"],
+  ["力", "カ"],
+  ["夕", "タ"],
+  ["工", "エ"],
+  ["一", "ー", "−", "-"],
+  ["二", "ニ"],
+  ["八", "ハ"],
+  ["十", "＋", "+"],
+  ["ト", "卜"],
+  ["ノ", "丿"],
+  ["へ", "ヘ"],
+  ["べ", "ベ"],
+  ["ぺ", "ペ"],
+  ["り", "リ"],
+];
+
+export function areLookalikeChars(a: string, b: string): boolean {
+  const na = a.normalize("NFKC");
+  const nb = b.normalize("NFKC");
+  if (na === nb) return true;
+  return LOOKALIKE_CHAR_GROUPS.some(
+    (group) => group.includes(na) && group.includes(nb)
+  );
+}
+
+function cleanCandidateToken(raw: string): string {
+  return raw.normalize("NFKC").replace(/[、。，．・\s]/g, "");
+}
+
+export function isCharacterCandidateMatch(
+  candidates: string[],
+  targetChar: string
+): { matched: boolean; recognized: string } {
+  const cleaned = candidates
+    .map(cleanCandidateToken)
+    .filter((c) => c.length > 0);
+
+  if (cleaned.length === 0) {
+    return { matched: false, recognized: "" };
+  }
+
+  // Primary rank #0 or #1 (allowing rank #1 if rank #0 is ASCII/symbol or multi-char)
+  const topSingle = cleaned.filter((c) => Array.from(c).length === 1);
+  const bestGuess = topSingle[0] ?? Array.from(cleaned[0])[0] ?? "";
+
+  for (let i = 0; i < Math.min(2, topSingle.length); i++) {
+    const cand = topSingle[i];
+    if (i === 0 && areLookalikeChars(cand, targetChar)) {
+      return { matched: true, recognized: targetChar };
+    }
+    if (
+      i === 1 &&
+      areLookalikeChars(cand, targetChar) &&
+      /^[\x00-\x7F]$/.test(topSingle[0])
+    ) {
+      return { matched: true, recognized: targetChar };
+    }
+  }
+
+  return { matched: false, recognized: bestGuess };
+}
+
+export function evaluateHandwritingRecognition(params: {
+  boxCandidates: string[][];
+  wordCandidates: string[];
+  targetAnswer: string;
+}): {
+  isCorrect: boolean;
+  recognizedText: string;
+  boxResults: { targetChar: string; recognizedChar: string; matched: boolean }[];
+} {
+  const targetChars = splitTargetCharacters(params.targetAnswer);
+  if (targetChars.length === 0 || params.boxCandidates.length === 0) {
+    return { isCorrect: false, recognizedText: "", boxResults: [] };
+  }
+
+  const sameLength = params.boxCandidates.length === targetChars.length;
+
+  const cleanedWords = params.wordCandidates
+    .map(cleanCandidateToken)
+    .filter((w) => w.length > 0);
+
+  const wordTopMatch =
+    sameLength &&
+    cleanedWords.slice(0, 2).some((word) => {
+      const wordChars = Array.from(word);
+      if (wordChars.length !== targetChars.length) return false;
+      return wordChars.every((ch, idx) =>
+        areLookalikeChars(ch, targetChars[idx])
+      );
+    });
+
+  const allBoxesHaveCandidates =
+    sameLength && params.boxCandidates.every((cands) => cands.length > 0);
+
+  if (wordTopMatch && allBoxesHaveCandidates) {
+    return {
+      isCorrect: true,
+      recognizedText: targetChars.join(""),
+      boxResults: targetChars.map((ch) => ({
+        targetChar: ch,
+        recognizedChar: ch,
+        matched: true,
+      })),
+    };
+  }
+
+  const boxResults = params.boxCandidates.map((cands, idx) => {
+    const targetChar = targetChars[idx] ?? "";
+    if (!targetChar) {
+      const cleaned = cands.map(cleanCandidateToken).filter(Boolean);
+      const topChar =
+        cleaned.find((c) => Array.from(c).length === 1) ??
+        (cleaned[0] ? Array.from(cleaned[0])[0] : "?");
+      return {
+        targetChar: "",
+        recognizedChar: topChar || "?",
+        matched: false,
+      };
+    }
+
+    const { matched, recognized } = isCharacterCandidateMatch(
+      cands,
+      targetChar
+    );
+    return {
+      targetChar,
+      recognizedChar: recognized || "?",
+      matched: sameLength && matched,
+    };
+  });
+
+  const isCorrect = sameLength && boxResults.every((b) => b.matched);
+  const recognizedText = isCorrect
+    ? targetChars.join("")
+    : boxResults.map((b) => b.recognizedChar).join("");
+
+  return {
+    isCorrect,
+    recognizedText,
+    boxResults,
+  };
+}
 
 export const TARGET_QUESTIONS_PER_ATTEMPT = 10;
 export const CHAPTER_QUIZ_PASS_SCORE = 7;
@@ -85,10 +301,13 @@ export function computeDifficultyQuotas(
 
 export interface SavedAttemptAnswerItem {
   questionId: string;
+  questionType: QuestionType;
   questionText: string;
   options: QuizOptionsMap;
-  selectedOption: QuizOptionKey;
-  correctAnswer: QuizOptionKey;
+  selectedOption?: QuizOptionKey;
+  textAnswer?: string;
+  correctAnswer: string;
+  isCritical?: boolean;
   difficulty?: QuizDifficultyLevel;
   explanation?: string | null;
   isCorrect: boolean;
@@ -109,12 +328,29 @@ export function normalizeAttemptAnswers(
         ? (rawDiff as QuizDifficultyLevel)
         : undefined;
 
+      const rawType = String(rec.questionType ?? "MULTIPLE_CHOICE");
+      const questionType: QuestionType = QUESTION_TYPES.includes(
+        rawType as QuestionType
+      )
+        ? (rawType as QuestionType)
+        : "MULTIPLE_CHOICE";
+
       return {
         questionId: String(rec.questionId ?? ""),
+        questionType,
         questionText: String(rec.questionText ?? ""),
         options: normalizeQuizOptions(rec.options),
-        selectedOption: (rec.selectedOption as QuizOptionKey) || "A",
-        correctAnswer: (rec.correctAnswer as QuizOptionKey) || "A",
+        selectedOption: rec.selectedOption
+          ? (String(rec.selectedOption) as QuizOptionKey)
+          : questionType === "MULTIPLE_CHOICE"
+          ? "A"
+          : undefined,
+        textAnswer:
+          rec.textAnswer !== undefined && rec.textAnswer !== null
+            ? String(rec.textAnswer)
+            : undefined,
+        correctAnswer: String(rec.correctAnswer ?? "A"),
+        isCritical: Boolean(rec.isCritical),
         difficulty,
         explanation: rec.explanation ? String(rec.explanation) : null,
         isCorrect: Boolean(rec.isCorrect),
@@ -462,9 +698,11 @@ export function computeTopologicalTiers<
 }
 
 export interface ParsedBulkQuestion {
+  questionType: QuestionType;
   questionText: string;
-  options: QuizOptionsMap;
-  correctAnswer: QuizOptionKey;
+  options?: QuizOptionsMap;
+  correctAnswer: string;
+  isCritical?: boolean;
   explanation?: string;
   difficulty: QuizDifficultyLevel;
 }
@@ -489,10 +727,14 @@ export function parseBulkQuizQuestions(
 
       parsed.forEach((item, idx) => {
         const qText = String(item?.questionText ?? "").trim();
+        const qTypeRaw = String(item?.questionType ?? "MULTIPLE_CHOICE").trim();
+        const qType: QuestionType = QUESTION_TYPES.includes(
+          qTypeRaw as QuestionType
+        )
+          ? (qTypeRaw as QuestionType)
+          : "MULTIPLE_CHOICE";
         const opts = normalizeQuizOptions(item?.options);
-        const ans = String(item?.correctAnswer ?? "")
-          .trim()
-          .toUpperCase() as QuizOptionKey;
+        const ansRaw = String(item?.correctAnswer ?? "").trim();
         const explanation = item?.explanation
           ? String(item.explanation).trim()
           : undefined;
@@ -503,25 +745,43 @@ export function parseBulkQuizQuestions(
           ? (diffRaw as QuizDifficultyLevel)
           : defaultDifficulty;
 
-        if (
-          !qText ||
-          !opts.A ||
-          !opts.B ||
-          !opts.C ||
-          !opts.D ||
-          !QUIZ_OPTION_KEYS.includes(ans)
-        ) {
-          errors.push(
-            `JSON item #${idx + 1} is missing question text, options A-D, or valid correctAnswer.`
-          );
+        if (qType === "MULTIPLE_CHOICE") {
+          const ansKey = ansRaw.toUpperCase() as QuizOptionKey;
+          if (
+            !qText ||
+            !opts.A ||
+            !opts.B ||
+            !opts.C ||
+            !opts.D ||
+            !QUIZ_OPTION_KEYS.includes(ansKey)
+          ) {
+            errors.push(
+              `JSON item #${idx + 1} is missing question text, options A-D, or valid correctAnswer.`
+            );
+          } else {
+            questions.push({
+              questionType: "MULTIPLE_CHOICE",
+              questionText: qText,
+              options: opts,
+              correctAnswer: ansKey,
+              explanation: explanation || undefined,
+              difficulty: diff,
+            });
+          }
         } else {
-          questions.push({
-            questionText: qText,
-            options: opts,
-            correctAnswer: ans,
-            explanation: explanation || undefined,
-            difficulty: diff,
-          });
+          if (!qText || !ansRaw) {
+            errors.push(
+              `JSON item #${idx + 1} is missing questionText or correctAnswer.`
+            );
+          } else {
+            questions.push({
+              questionType: qType,
+              questionText: qText,
+              correctAnswer: ansRaw,
+              explanation: explanation || undefined,
+              difficulty: diff,
+            });
+          }
         }
       });
 
@@ -545,28 +805,100 @@ export function parseBulkQuizQuestions(
       .map((l) => l.trim())
       .filter(Boolean);
 
-    if (lines.length < 5) {
-      errors.push(
-        `Block #${idx + 1} needs at least 5 lines (1 question + 4 options A-D).`
-      );
+    if (lines.length < 2) {
+      errors.push(`Block #${idx + 1} is incomplete.`);
       return;
     }
 
     let questionLine = lines[0];
     let difficulty: QuizDifficultyLevel = defaultDifficulty;
+    let questionType: QuestionType = "MULTIPLE_CHOICE";
+    let isCritical = false;
 
-    const diffMatch = questionLine.match(/^\[(Easy|Medium|Hard)\]\s*(.+)$/i);
-    if (diffMatch) {
-      const matchedLevel =
-        diffMatch[1].charAt(0).toUpperCase() +
-        diffMatch[1].slice(1).toLowerCase();
-      if (QUIZ_DIFFICULTIES.includes(matchedLevel as QuizDifficultyLevel)) {
-        difficulty = matchedLevel as QuizDifficultyLevel;
+    // Parse leading tags like [Easy], [Handwriting], [Input], [Critical]
+    let tagMatched = true;
+    while (tagMatched) {
+      tagMatched = false;
+      const diffMatch = questionLine.match(/^\[(Easy|Medium|Hard)\]\s*(.+)$/i);
+      if (diffMatch) {
+        const matchedLevel =
+          diffMatch[1].charAt(0).toUpperCase() +
+          diffMatch[1].slice(1).toLowerCase();
+        if (QUIZ_DIFFICULTIES.includes(matchedLevel as QuizDifficultyLevel)) {
+          difficulty = matchedLevel as QuizDifficultyLevel;
+        }
+        questionLine = diffMatch[2].trim();
+        tagMatched = true;
+        continue;
       }
-      questionLine = diffMatch[2].trim();
+
+      const typeMatch = questionLine.match(
+        /^\[(Handwriting|Write|Input|Text)\]\s*(.+)$/i
+      );
+      if (typeMatch) {
+        const tagLower = typeMatch[1].toLowerCase();
+        questionType =
+          tagLower === "handwriting" || tagLower === "write"
+            ? "HANDWRITING"
+            : "TEXT_INPUT";
+        questionLine = typeMatch[2].trim();
+        tagMatched = true;
+        continue;
+      }
+
+      const critMatch = questionLine.match(/^\[(Critical|Knockout)\]\s*(.+)$/i);
+      if (critMatch) {
+        isCritical = true;
+        questionLine = critMatch[2].trim();
+        tagMatched = true;
+      }
     }
 
     questionLine = questionLine.replace(/^(Q\d*[:.)]\s*|\d+[:.)]\s*)/i, "").trim();
+
+    if (questionType !== "MULTIPLE_CHOICE") {
+      let targetAnswer = "";
+      let explanation: string | undefined;
+
+      for (let i = 1; i < lines.length; i++) {
+        const line = lines[i];
+        const ansMatch = line.match(/^(?:Answer|Correct)\s*[:=]\s*(.+)$/i);
+        if (ansMatch) {
+          targetAnswer = ansMatch[1].trim();
+          continue;
+        }
+        const expMatch = line.match(
+          /^(?:Explanation|Explain|Note)\s*[:=]\s*(.+)$/i
+        );
+        if (expMatch) {
+          explanation = expMatch[1].trim();
+        }
+      }
+
+      if (!questionLine || !targetAnswer) {
+        errors.push(
+          `Block #${idx + 1} requires a question line and "Answer: ...".`
+        );
+        return;
+      }
+
+      questions.push({
+        questionType,
+        questionText: questionLine,
+        correctAnswer: targetAnswer,
+        isCritical,
+        explanation,
+        difficulty,
+      });
+      return;
+    }
+
+    if (lines.length < 5) {
+      errors.push(
+        `Block #${idx + 1} needs 4 options A-D (or prefix [Handwriting] / [Input] with Answer: ...).`
+      );
+      return;
+    }
 
     const options: Partial<QuizOptionsMap> = {};
     let correctAnswer: QuizOptionKey | null = null;
@@ -614,9 +946,11 @@ export function parseBulkQuizQuestions(
     }
 
     questions.push({
+      questionType: "MULTIPLE_CHOICE",
       questionText: questionLine,
       options: options as QuizOptionsMap,
       correctAnswer,
+      isCritical,
       explanation,
       difficulty,
     });

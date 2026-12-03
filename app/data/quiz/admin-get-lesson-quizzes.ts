@@ -3,8 +3,8 @@ import "server-only";
 import { requireAdmin } from "@/app/data/admin/require-admin";
 import {
   normalizeQuizOptions,
+  QuestionType,
   QuizDifficultyLevel,
-  QuizOptionKey,
 } from "@/lib/adaptive-quiz";
 import { prisma } from "@/lib/db";
 
@@ -96,9 +96,11 @@ export async function adminGetLessonQuizzesData(
     questions: quiz.questions.map((q) => ({
       id: q.id,
       quizId: q.quizId,
+      questionType: (q.questionType as QuestionType) || "MULTIPLE_CHOICE",
       questionText: q.questionText,
       options: normalizeQuizOptions(q.options),
-      correctAnswer: (q.correctAnswer as QuizOptionKey) || "A",
+      correctAnswer: q.correctAnswer,
+      isCritical: Boolean(q.isCritical),
       explanation: q.explanation ?? "",
       difficulty: q.difficulty as QuizDifficultyLevel,
     })),

@@ -6,7 +6,9 @@ import {
   AdaptiveTransitionResult,
   computeRequiredCorrectCount,
   evaluateAdaptiveTransition,
+  isTextAnswerCorrect,
   normalizeQuizOptions,
+  QuestionType,
   QuizDifficultyLevel,
   QuizOptionKey,
   SavedAttemptAnswerItem,
@@ -31,6 +33,7 @@ export type SubmitQuizAttemptResponse =
       correctCount: number;
       totalQuestions: number;
       requiredCorrect: number;
+      failedCritical: boolean;
       isChapterQuiz: boolean;
       transition: AdaptiveTransitionResult;
       newlyUnlockedQuizzes: {
@@ -115,7 +118,8 @@ export async function submitQuizAttemptAction(
 
     const orderedSubmitted: {
       questionId: string;
-      selectedOption: QuizOptionKey;
+      selectedOption?: QuizOptionKey;
+      textAnswer?: string;
     }[] = [];
     const seenIds = new Set<string>();
 
@@ -125,6 +129,7 @@ export async function submitQuizAttemptAction(
         orderedSubmitted.push({
           questionId: ans.questionId,
           selectedOption: ans.selectedOption,
+          textAnswer: ans.textAnswer,
         });
       }
     }
@@ -148,9 +153,11 @@ export async function submitQuizAttemptAction(
           },
           select: {
             id: true,
+            questionType: true,
             questionText: true,
             options: true,
             correctAnswer: true,
+            isCritical: true,
             difficulty: true,
             explanation: true,
           },
@@ -162,9 +169,11 @@ export async function submitQuizAttemptAction(
           },
           select: {
             id: true,
+            questionType: true,
             questionText: true,
             options: true,
             correctAnswer: true,
+            isCritical: true,
             difficulty: true,
             explanation: true,
           },
@@ -183,11 +192,35 @@ export async function submitQuizAttemptAction(
     const savedAnswers: SavedAttemptAnswerItem[] = orderedSubmitted.map(
       (sub) => {
         const dbQ = dbQuestionById.get(sub.questionId)!;
-        const correctKey =
-          (dbQ.correctAnswer.toUpperCase() as QuizOptionKey) || "A";
-        const selectedKey =
-          (sub.selectedOption.toUpperCase() as QuizOptionKey) || "A";
-        const isCorrect = selectedKey === correctKey;
+        const qType = (dbQ.questionType as QuestionType) || "MULTIPLE_CHOICE";
+
+        if (qType === "MULTIPLE_CHOICE") {
+          const correctKey =
+            (dbQ.correctAnswer.toUpperCase() as QuizOptionKey) || "A";
+          const selectedKey =
+            (sub.selectedOption?.toUpperCase() as QuizOptionKey) || "A";
+          const isCorrect = selectedKey === correctKey;
+
+          if (isCorrect) {
+            correctCount++;
+          }
+
+          return {
+            questionId: dbQ.id,
+            questionType: "MULTIPLE_CHOICE",
+            questionText: dbQ.questionText,
+            options: normalizeQuizOptions(dbQ.options),
+            selectedOption: selectedKey,
+            correctAnswer: correctKey,
+            isCritical: Boolean(dbQ.isCritical),
+            difficulty: dbQ.difficulty as QuizDifficultyLevel,
+            explanation: dbQ.explanation ?? null,
+            isCorrect,
+          };
+        }
+
+        const submittedText = (sub.textAnswer ?? "").trim();
+        const isCorrect = isTextAnswerCorrect(submittedText, dbQ.correctAnswer);
 
         if (isCorrect) {
           correctCount++;
@@ -195,10 +228,12 @@ export async function submitQuizAttemptAction(
 
         return {
           questionId: dbQ.id,
+          questionType: qType,
           questionText: dbQ.questionText,
           options: normalizeQuizOptions(dbQ.options),
-          selectedOption: selectedKey,
-          correctAnswer: correctKey,
+          textAnswer: submittedText,
+          correctAnswer: dbQ.correctAnswer,
+          isCritical: Boolean(dbQ.isCritical),
           difficulty: dbQ.difficulty as QuizDifficultyLevel,
           explanation: dbQ.explanation ?? null,
           isCorrect,
@@ -214,13 +249,16 @@ export async function submitQuizAttemptAction(
       targetQuiz.questionCount,
       totalQuestions
     );
+    const failedCritical = savedAnswers.some(
+      (a) => a.isCritical && !a.isCorrect
+    );
 
     const existingMastery = contextBefore.masteryByQuizId.get(quizId);
     const transition = evaluateAdaptiveTransition({
       attemptedDifficulty,
       score,
       isChapterQuiz: targetQuiz.isChapterQuiz,
-      passedOverride: correctCount >= requiredCorrect,
+      passedOverride: !failedCritical && correctCount >= requiredCorrect,
       prevMastery: existingMastery ?? null,
     });
 
@@ -313,6 +351,7 @@ export async function submitQuizAttemptAction(
       correctCount,
       totalQuestions,
       requiredCorrect,
+      failedCritical,
       isChapterQuiz: targetQuiz.isChapterQuiz,
       transition,
       newlyUnlockedQuizzes,

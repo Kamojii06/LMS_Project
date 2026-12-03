@@ -8,8 +8,8 @@ import {
   MasterySnapshot,
   normalizeAttemptAnswers,
   normalizeQuizOptions,
+  QuestionType,
   QuizDifficultyLevel,
-  QuizOptionKey,
   resolveActiveDifficulty,
   sampleAdaptiveQuestions,
 } from "@/lib/adaptive-quiz";
@@ -49,6 +49,7 @@ function summarizeAttemptCounts(params: {
   if (parsed.length > 0) {
     const totalQuestions = parsed.length;
     const correctCount = parsed.filter((a) => a.isCorrect).length;
+    const failedCritical = parsed.some((a) => a.isCritical && !a.isCorrect);
     const requiredCorrect = computeRequiredCorrectCount(
       params.passCount,
       params.questionCount,
@@ -57,7 +58,8 @@ function summarizeAttemptCounts(params: {
     return {
       correctCount,
       totalQuestions,
-      passed: correctCount >= requiredCorrect,
+      failedCritical,
+      passed: !failedCritical && correctCount >= requiredCorrect,
     };
   }
 
@@ -66,6 +68,7 @@ function summarizeAttemptCounts(params: {
   return {
     correctCount,
     totalQuestions,
+    failedCritical: false,
     passed: isScorePassingChapterRatio(
       params.score,
       params.passCount,
@@ -649,9 +652,11 @@ export async function getQuizPlaySessionData(slug: string, quizId: string) {
 
   const normalizedQuestions = allQuestionsRaw.map((q) => ({
     id: q.id,
+    questionType: (q.questionType as QuestionType) || "MULTIPLE_CHOICE",
     questionText: q.questionText,
     options: normalizeQuizOptions(q.options),
-    correctAnswer: (q.correctAnswer as QuizOptionKey) || "A",
+    correctAnswer: q.correctAnswer,
+    isCritical: Boolean(q.isCritical),
     explanation: q.explanation ?? null,
     difficulty: q.difficulty as QuizDifficultyLevel,
   }));
@@ -807,6 +812,7 @@ export async function getQuizAttemptReviewData(
       score: attempt.score,
       correctCount: summary.correctCount,
       totalQuestions: summary.totalQuestions,
+      failedCritical: summary.failedCritical,
       passed: summary.passed,
       createdAt: attempt.createdAt.toISOString(),
       answers: savedAnswers,

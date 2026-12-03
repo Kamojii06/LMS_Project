@@ -210,6 +210,12 @@ enum QuizDifficulty {
   Hard
 }
 
+enum QuestionType {
+  MULTIPLE_CHOICE
+  HANDWRITING
+  TEXT_INPUT
+}
+
 model Quiz {
   id            String   @id @default(uuid())
   title         String
@@ -247,9 +253,11 @@ model QuizQuestion {
   id            String         @id @default(uuid())
   quizId        String
   Quiz          Quiz           @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  questionType  QuestionType   @default(MULTIPLE_CHOICE)
   questionText  String
-  options       Json
+  options       Json?
   correctAnswer String
+  isCritical    Boolean        @default(false)
   explanation   String?
   difficulty    QuizDifficulty
 

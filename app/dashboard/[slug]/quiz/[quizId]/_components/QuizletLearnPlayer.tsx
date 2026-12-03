@@ -10,18 +10,22 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { tryCatch } from "@/hooks/try-catch";
 import { useConfetti } from "@/hooks/use-confetti";
 import {
+  isTextAnswerCorrect,
   QUIZ_OPTION_KEYS,
   QuizDifficultyLevel,
   QuizOptionKey,
 } from "@/lib/adaptive-quiz";
+import { PromptText } from "@/components/quiz/PromptText";
 import { cn } from "@/lib/utils";
 import {
   ArrowLeft,
   ArrowRight,
+  Check,
   CheckCircle2,
   Lightbulb,
   Loader2,
@@ -36,6 +40,7 @@ import {
   submitQuizAttemptAction,
   SubmitQuizAttemptResponse,
 } from "../actions";
+import { HandwritingPad } from "./HandwritingPad";
 
 type ReadyQuizSession = Extract<QuizPlaySessionData, { status: "ready" }>;
 
@@ -43,6 +48,13 @@ interface QuizletLearnPlayerProps {
   courseSlug: string;
   quiz: ReadyQuizSession["quiz"];
   questions: ReadyQuizSession["questions"];
+}
+
+interface RecordedAnswerState {
+  questionId: string;
+  selectedOption?: QuizOptionKey;
+  textAnswer?: string;
+  isCorrect: boolean;
 }
 
 const difficultyStyles: Record<QuizDifficultyLevel, string> = {
@@ -65,16 +77,23 @@ export function QuizletLearnPlayer({
   const [selectedOption, setSelectedOption] = useState<QuizOptionKey | null>(
     null
   );
-  const [recordedAnswers, setRecordedAnswers] = useState<
-    { questionId: string; selectedOption: QuizOptionKey; isCorrect: boolean }[]
-  >([]);
+  const [typedInput, setTypedInput] = useState("");
+  const [checkedNonMcq, setCheckedNonMcq] = useState<{
+    isCorrect: boolean;
+    textAnswer: string;
+  } | null>(null);
+
+  const [recordedAnswers, setRecordedAnswers] = useState<RecordedAnswerState[]>(
+    []
+  );
   const [submissionResult, setSubmissionResult] = useState<Extract<
     SubmitQuizAttemptResponse,
     { status: "success" }
   > | null>(null);
 
   const currentQuestion = questions[currentIndex];
-  const isAnswered = selectedOption !== null;
+  const isMcq = currentQuestion?.questionType === "MULTIPLE_CHOICE";
+  const isAnswered = isMcq ? selectedOption !== null : checkedNonMcq !== null;
   const isLastQuestion = currentIndex === questions.length - 1;
 
   const correctSoFar = recordedAnswers.filter((a) => a.isCorrect).length;
@@ -89,7 +108,14 @@ export function QuizletLearnPlayer({
 
   const handleSelectOption = useCallback(
     (option: QuizOptionKey) => {
-      if (selectedOption !== null || !currentQuestion || submitting) return;
+      if (
+        selectedOption !== null ||
+        !currentQuestion ||
+        currentQuestion.questionType !== "MULTIPLE_CHOICE" ||
+        submitting
+      ) {
+        return;
+      }
 
       const isCorrect =
         option.toUpperCase() === currentQuestion.correctAnswer.toUpperCase();
@@ -106,12 +132,61 @@ export function QuizletLearnPlayer({
     [selectedOption, currentQuestion, submitting]
   );
 
+  const handleCheckTextInput = useCallback(() => {
+    if (
+      checkedNonMcq !== null ||
+      !currentQuestion ||
+      currentQuestion.questionType !== "TEXT_INPUT" ||
+      submitting
+    ) {
+      return;
+    }
+
+    const trimmed = typedInput.trim();
+    if (!trimmed) return;
+
+    const isCorrect = isTextAnswerCorrect(
+      trimmed,
+      currentQuestion.correctAnswer
+    );
+    setCheckedNonMcq({ isCorrect, textAnswer: trimmed });
+    setRecordedAnswers((prev) => [
+      ...prev,
+      {
+        questionId: currentQuestion.id,
+        textAnswer: trimmed,
+        isCorrect,
+      },
+    ]);
+  }, [checkedNonMcq, currentQuestion, submitting, typedInput]);
+
+  const handleHandwritingResult = useCallback(
+    (res: { isCorrect: boolean; recognizedText: string }) => {
+      if (checkedNonMcq !== null || !currentQuestion || submitting) return;
+      setCheckedNonMcq({
+        isCorrect: res.isCorrect,
+        textAnswer: res.recognizedText,
+      });
+      setRecordedAnswers((prev) => [
+        ...prev,
+        {
+          questionId: currentQuestion.id,
+          textAnswer: res.recognizedText,
+          isCorrect: res.isCorrect,
+        },
+      ]);
+    },
+    [checkedNonMcq, currentQuestion, submitting]
+  );
+
   const handleNextOrFinish = useCallback(() => {
     if (!isAnswered || submitting) return;
 
     if (!isLastQuestion) {
       setCurrentIndex((prev) => prev + 1);
       setSelectedOption(null);
+      setTypedInput("");
+      setCheckedNonMcq(null);
       return;
     }
 
@@ -123,6 +198,7 @@ export function QuizletLearnPlayer({
           answers: recordedAnswers.map((a) => ({
             questionId: a.questionId,
             selectedOption: a.selectedOption,
+            textAnswer: a.textAnswer,
           })),
         })
       );
@@ -166,7 +242,7 @@ export function QuizletLearnPlayer({
         return;
       }
 
-      if (!isAnswered) {
+      if (!isAnswered && isMcq) {
         const keyUpper = e.key.toUpperCase();
         if (keyUpper === "1" || keyUpper === "A") {
           e.preventDefault();
@@ -181,7 +257,7 @@ export function QuizletLearnPlayer({
           e.preventDefault();
           handleSelectOption("D");
         }
-      } else if (e.key === "Enter" || e.key === " ") {
+      } else if (isAnswered && (e.key === "Enter" || e.key === " ")) {
         e.preventDefault();
         handleNextOrFinish();
       }
@@ -189,13 +265,20 @@ export function QuizletLearnPlayer({
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isAnswered, submissionResult, handleSelectOption, handleNextOrFinish]);
+  }, [
+    isAnswered,
+    isMcq,
+    submissionResult,
+    handleSelectOption,
+    handleNextOrFinish,
+  ]);
 
   if (submissionResult) {
     const {
       correctCount,
       totalQuestions,
       requiredCorrect,
+      failedCritical,
       transition,
       newlyUnlockedQuizzes,
       unlockedNextChapter,
@@ -211,6 +294,8 @@ export function QuizletLearnPlayer({
                 "mx-auto flex size-13 items-center justify-center rounded-full",
                 passed
                   ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                  : failedCritical
+                  ? "bg-rose-500/15 text-rose-600 dark:text-rose-400"
                   : "bg-muted text-muted-foreground"
               )}
             >
@@ -225,8 +310,17 @@ export function QuizletLearnPlayer({
               {correctCount} / {totalQuestions}
             </CardTitle>
 
-            <CardDescription className="text-sm">
-              {passed ? "Passed" : `Need ${requiredCorrect}/${totalQuestions}`}
+            <CardDescription
+              className={cn(
+                "text-sm",
+                failedCritical && "text-rose-600 dark:text-rose-400 font-medium"
+              )}
+            >
+              {passed
+                ? "Passed"
+                : failedCritical
+                ? "Failed — Critical question incorrect"
+                : `Need ${requiredCorrect}/${totalQuestions}`}
             </CardDescription>
           </CardHeader>
 
@@ -303,6 +397,8 @@ export function QuizletLearnPlayer({
                 (a) => a.questionId === q.id
               );
               const isCorrect = userAns?.isCorrect ?? false;
+              const qIsMcq = q.questionType === "MULTIPLE_CHOICE";
+              const correctOptKey = q.correctAnswer as QuizOptionKey;
 
               return (
                 <div
@@ -328,6 +424,14 @@ export function QuizletLearnPlayer({
                       >
                         {q.difficulty}
                       </Badge>
+                      {q.isCritical && (
+                        <Badge
+                          variant="destructive"
+                          className="text-[10px] py-0"
+                        >
+                          Critical
+                        </Badge>
+                      )}
                     </div>
                     {isCorrect ? (
                       <CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400" />
@@ -336,25 +440,31 @@ export function QuizletLearnPlayer({
                     )}
                   </div>
 
-                  <p className="font-medium">{q.questionText}</p>
+                  <p className="font-medium">
+                    <PromptText text={q.questionText} />
+                  </p>
 
                   <div className="text-xs space-y-1.5 pt-1">
                     <p className="text-muted-foreground">
                       Your answer:{" "}
                       <span className="font-medium text-foreground">
-                        {userAns
-                          ? `${userAns.selectedOption}. ${
-                              q.options[userAns.selectedOption]
-                            }`
-                          : "None"}
+                        {qIsMcq
+                          ? userAns?.selectedOption
+                            ? `${userAns.selectedOption}. ${
+                                q.options[userAns.selectedOption]
+                              }`
+                            : "None"
+                          : userAns?.textAnswer || "None"}
                       </span>
                     </p>
 
                     {!isCorrect && (
                       <>
                         <p className="text-emerald-700 dark:text-emerald-400 font-medium">
-                          Correct: {q.correctAnswer}.{" "}
-                          {q.options[q.correctAnswer]}
+                          Correct:{" "}
+                          {qIsMcq
+                            ? `${correctOptKey}. ${q.options[correctOptKey]}`
+                            : q.correctAnswer}
                         </p>
                         {q.explanation && (
                           <p className="rounded-md bg-background/80 border px-3 py-2 text-muted-foreground leading-relaxed">
@@ -373,10 +483,11 @@ export function QuizletLearnPlayer({
     );
   }
 
-  const chosenIsCorrect =
-    selectedOption !== null &&
-    selectedOption.toUpperCase() ===
-      currentQuestion.correctAnswer.toUpperCase();
+  const chosenIsCorrect = isMcq
+    ? selectedOption !== null &&
+      selectedOption.toUpperCase() ===
+        currentQuestion.correctAnswer.toUpperCase()
+    : Boolean(checkedNonMcq?.isCorrect);
 
   return (
     <div className="max-w-2xl mx-auto space-y-6 pb-12">
@@ -434,70 +545,113 @@ export function QuizletLearnPlayer({
             </Badge>
           </div>
           <p className="text-lg font-semibold leading-relaxed text-foreground">
-            {currentQuestion.questionText}
+            <PromptText text={currentQuestion.questionText} />
           </p>
         </CardHeader>
 
         <CardContent className="p-6 space-y-5">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {QUIZ_OPTION_KEYS.map((optKey) => {
-              const isThisSelected = selectedOption === optKey;
-              const isThisTrueAnswer =
-                currentQuestion.correctAnswer.toUpperCase() === optKey;
+          {currentQuestion.questionType === "MULTIPLE_CHOICE" && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {QUIZ_OPTION_KEYS.map((optKey) => {
+                const isThisSelected = selectedOption === optKey;
+                const isThisTrueAnswer =
+                  currentQuestion.correctAnswer.toUpperCase() === optKey;
 
-              let cardStyle =
-                "border-border bg-background hover:border-primary hover:bg-accent/40 cursor-pointer";
+                let cardStyle =
+                  "border-border bg-background hover:border-primary hover:bg-accent/40 cursor-pointer";
 
-              if (isAnswered) {
-                if (isThisTrueAnswer) {
-                  cardStyle =
-                    "border-emerald-500 bg-emerald-500/10 text-emerald-900 dark:text-emerald-200";
-                } else if (isThisSelected && !isThisTrueAnswer) {
-                  cardStyle =
-                    "border-rose-500 bg-rose-500/10 text-rose-900 dark:text-rose-200";
-                } else {
-                  cardStyle = "border-border bg-muted/20 opacity-55";
+                if (isAnswered) {
+                  if (isThisTrueAnswer) {
+                    cardStyle =
+                      "border-emerald-500 bg-emerald-500/10 text-emerald-900 dark:text-emerald-200";
+                  } else if (isThisSelected && !isThisTrueAnswer) {
+                    cardStyle =
+                      "border-rose-500 bg-rose-500/10 text-rose-900 dark:text-rose-200";
+                  } else {
+                    cardStyle = "border-border bg-muted/20 opacity-55";
+                  }
                 }
-              }
 
-              return (
-                <button
-                  key={optKey}
-                  type="button"
-                  disabled={isAnswered || submitting}
-                  onClick={() => handleSelectOption(optKey)}
-                  className={cn(
-                    "group flex items-start gap-3 rounded-lg border p-3.5 text-left transition-colors",
-                    cardStyle
-                  )}
-                >
-                  <span
+                return (
+                  <button
+                    key={optKey}
+                    type="button"
+                    disabled={isAnswered || submitting}
+                    onClick={() => handleSelectOption(optKey)}
                     className={cn(
-                      "flex size-6 shrink-0 items-center justify-center rounded-md border text-xs font-semibold",
-                      isAnswered && isThisTrueAnswer
-                        ? "border-emerald-600 bg-emerald-600 text-white"
-                        : isAnswered && isThisSelected && !isThisTrueAnswer
-                        ? "border-rose-600 bg-rose-600 text-white"
-                        : "border-border bg-muted text-muted-foreground group-hover:border-primary group-hover:text-primary"
+                      "group flex items-start gap-3 rounded-lg border p-3.5 text-left transition-colors",
+                      cardStyle
                     )}
                   >
-                    {optKey}
-                  </span>
+                    <span
+                      className={cn(
+                        "flex size-6 shrink-0 items-center justify-center rounded-md border text-xs font-semibold",
+                        isAnswered && isThisTrueAnswer
+                          ? "border-emerald-600 bg-emerald-600 text-white"
+                          : isAnswered && isThisSelected && !isThisTrueAnswer
+                          ? "border-rose-600 bg-rose-600 text-white"
+                          : "border-border bg-muted text-muted-foreground group-hover:border-primary group-hover:text-primary"
+                      )}
+                    >
+                      {optKey}
+                    </span>
 
-                  <span className="flex-1 text-sm leading-snug pt-0.5">
-                    {currentQuestion.options[optKey]}
-                  </span>
+                    <span className="flex-1 text-sm leading-snug pt-0.5">
+                      {currentQuestion.options[optKey]}
+                    </span>
 
-                  {isAnswered && isThisTrueAnswer && (
-                    <CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-1" />
-                  )}
-                  {isAnswered && isThisSelected && !isThisTrueAnswer && (
-                    <XCircle className="size-4 text-rose-600 dark:text-rose-400 shrink-0 mt-1" />
-                  )}
-                </button>
-              );
-            })}
-          </div>
+                    {isAnswered && isThisTrueAnswer && (
+                      <CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-1" />
+                    )}
+                    {isAnswered && isThisSelected && !isThisTrueAnswer && (
+                      <XCircle className="size-4 text-rose-600 dark:text-rose-400 shrink-0 mt-1" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {currentQuestion.questionType === "HANDWRITING" && (
+            <HandwritingPad
+              key={currentQuestion.id}
+              targetAnswer={currentQuestion.correctAnswer}
+              disabled={isAnswered || submitting}
+              onResult={handleHandwritingResult}
+            />
+          )}
+
+          {currentQuestion.questionType === "TEXT_INPUT" && (
+            <div className="flex items-center gap-2">
+              <Input
+                value={typedInput}
+                disabled={isAnswered || submitting}
+                placeholder="Type your answer..."
+                onChange={(e) => setTypedInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing) return;
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    if (!isAnswered) {
+                      handleCheckTextInput();
+                    } else {
+                      handleNextOrFinish();
+                    }
+                  }
+                }}
+              />
+              {!isAnswered && (
+                <Button
+                  type="button"
+                  disabled={!typedInput.trim() || submitting}
+                  onClick={handleCheckTextInput}
+                >
+                  <Check className="size-4 mr-1" />
+                  Check
+                </Button>
+              )}
+            </div>
+          )}
 
           {isAnswered && (
             <div
@@ -541,8 +695,13 @@ export function QuizletLearnPlayer({
                     <p className="font-medium text-rose-800 dark:text-rose-300">
                       Correct:{" "}
                       <strong>
-                        {currentQuestion.correctAnswer}.{" "}
-                        {currentQuestion.options[currentQuestion.correctAnswer]}
+                        {isMcq
+                          ? `${currentQuestion.correctAnswer}. ${
+                              currentQuestion.options[
+                                currentQuestion.correctAnswer as QuizOptionKey
+                              ]
+                            }`
+                          : currentQuestion.correctAnswer}
                       </strong>
                     </p>
 

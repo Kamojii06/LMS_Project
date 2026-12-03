@@ -3,6 +3,7 @@ import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { QUIZ_OPTION_KEYS, QuizDifficultyLevel } from "@/lib/adaptive-quiz";
+import { PromptText } from "@/components/quiz/PromptText";
 import { cn } from "@/lib/utils";
 import {
   ArrowLeft,
@@ -74,9 +75,16 @@ export default async function QuizAttemptReviewPage({
 
       <Card className="py-0 gap-0 overflow-hidden">
         <CardHeader className="py-5 border-b flex flex-row items-center justify-between gap-4">
-          <CardTitle className="text-2xl font-bold">
-            {attempt.correctCount} / {attempt.totalQuestions}
-          </CardTitle>
+          <div className="space-y-0.5">
+            <CardTitle className="text-2xl font-bold">
+              {attempt.correctCount} / {attempt.totalQuestions}
+            </CardTitle>
+            {attempt.failedCritical && (
+              <p className="text-xs font-medium text-rose-600 dark:text-rose-400">
+                Failed — Critical question incorrect
+              </p>
+            )}
+          </div>
 
           {attempt.passed ? (
             <Badge
@@ -87,7 +95,9 @@ export default async function QuizAttemptReviewPage({
               Passed
             </Badge>
           ) : (
-            <Badge variant="secondary">Try Again</Badge>
+            <Badge variant={attempt.failedCritical ? "destructive" : "secondary"}>
+              {attempt.failedCritical ? "Failed (Critical)" : "Try Again"}
+            </Badge>
           )}
         </CardHeader>
 
@@ -97,76 +107,108 @@ export default async function QuizAttemptReviewPage({
               No question history for this attempt.
             </p>
           ) : (
-            attempt.answers.map((item, idx) => (
-              <div
-                key={`${item.questionId}-${idx}`}
-                className={cn(
-                  "rounded-lg border p-4 space-y-2.5 text-sm",
-                  item.isCorrect
-                    ? "border-emerald-500/30 bg-emerald-500/5"
-                    : "border-rose-500/30 bg-rose-500/5"
-                )}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-medium text-muted-foreground">
-                      #{idx + 1}
-                    </span>
-                    {item.difficulty && (
-                      <Badge
-                        variant="outline"
-                        className={cn(
-                          "text-[10px] py-0",
-                          difficultyStyles[item.difficulty]
-                        )}
-                      >
-                        {item.difficulty}
-                      </Badge>
+            attempt.answers.map((item, idx) => {
+              const isMcq = item.questionType === "MULTIPLE_CHOICE";
+
+              return (
+                <div
+                  key={`${item.questionId}-${idx}`}
+                  className={cn(
+                    "rounded-lg border p-4 space-y-2.5 text-sm",
+                    item.isCorrect
+                      ? "border-emerald-500/30 bg-emerald-500/5"
+                      : "border-rose-500/30 bg-rose-500/5"
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-medium text-muted-foreground">
+                        #{idx + 1}
+                      </span>
+                      {item.difficulty && (
+                        <Badge
+                          variant="outline"
+                          className={cn(
+                            "text-[10px] py-0",
+                            difficultyStyles[item.difficulty]
+                          )}
+                        >
+                          {item.difficulty}
+                        </Badge>
+                      )}
+                      {item.isCritical && (
+                        <Badge
+                          variant="destructive"
+                          className="text-[10px] py-0"
+                        >
+                          Critical
+                        </Badge>
+                      )}
+                    </div>
+                    {item.isCorrect ? (
+                      <CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400" />
+                    ) : (
+                      <XCircle className="size-4 text-rose-600 dark:text-rose-400" />
                     )}
                   </div>
-                  {item.isCorrect ? (
-                    <CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400" />
+
+                  <p className="font-medium leading-snug">
+                    <PromptText text={item.questionText} />
+                  </p>
+
+                  {isMcq ? (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {QUIZ_OPTION_KEYS.map((optKey) => {
+                        const isSelected = item.selectedOption === optKey;
+                        const isCorrectOpt = item.correctAnswer === optKey;
+
+                        return (
+                          <div
+                            key={optKey}
+                            className={cn(
+                              "flex items-start gap-2 rounded-md border px-3 py-1.5 text-xs",
+                              isCorrectOpt
+                                ? "border-emerald-500/60 bg-emerald-500/10 font-medium text-emerald-900 dark:text-emerald-200"
+                                : isSelected && !isCorrectOpt
+                                ? "border-rose-500/60 bg-rose-500/10 font-medium text-rose-900 dark:text-rose-200"
+                                : "bg-background/70 text-muted-foreground"
+                            )}
+                          >
+                            <span className="font-semibold shrink-0">
+                              {optKey}.
+                            </span>
+                            <span className="flex-1">
+                              {item.options[optKey]}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
                   ) : (
-                    <XCircle className="size-4 text-rose-600 dark:text-rose-400" />
+                    <div className="text-xs space-y-1">
+                      <p className="text-muted-foreground">
+                        Your answer:{" "}
+                        <span className="font-medium text-foreground">
+                          {item.textAnswer || "None"}
+                        </span>
+                      </p>
+                      {!item.isCorrect && (
+                        <p className="text-emerald-700 dark:text-emerald-400 font-medium">
+                          Correct: {item.correctAnswer}
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  {!item.isCorrect && item.explanation && (
+                    <div className="flex items-start gap-2 rounded-md bg-background/85 border px-3 py-2 text-xs text-muted-foreground leading-relaxed">
+                      <Lightbulb className="size-3.5 text-amber-500 shrink-0 mt-0.5" />
+                      <span>{item.explanation}</span>
+                    </div>
                   )}
                 </div>
-
-                <p className="font-medium leading-snug">{item.questionText}</p>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {QUIZ_OPTION_KEYS.map((optKey) => {
-                    const isSelected = item.selectedOption === optKey;
-                    const isCorrectOpt = item.correctAnswer === optKey;
-
-                    return (
-                      <div
-                        key={optKey}
-                        className={cn(
-                          "flex items-start gap-2 rounded-md border px-3 py-1.5 text-xs",
-                          isCorrectOpt
-                            ? "border-emerald-500/60 bg-emerald-500/10 font-medium text-emerald-900 dark:text-emerald-200"
-                            : isSelected && !isCorrectOpt
-                            ? "border-rose-500/60 bg-rose-500/10 font-medium text-rose-900 dark:text-rose-200"
-                            : "bg-background/70 text-muted-foreground"
-                        )}
-                      >
-                        <span className="font-semibold shrink-0">
-                          {optKey}.
-                        </span>
-                        <span className="flex-1">{item.options[optKey]}</span>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                {!item.isCorrect && item.explanation && (
-                  <div className="flex items-start gap-2 rounded-md bg-background/85 border px-3 py-2 text-xs text-muted-foreground leading-relaxed">
-                    <Lightbulb className="size-3.5 text-amber-500 shrink-0 mt-0.5" />
-                    <span>{item.explanation}</span>
-                  </div>
-                )}
-              </div>
-            ))
+              );
+            })
           )}
         </CardContent>
       </Card>
