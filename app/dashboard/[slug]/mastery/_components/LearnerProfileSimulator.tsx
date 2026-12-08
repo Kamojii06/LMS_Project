@@ -130,7 +130,10 @@ export function LearnerProfileSimulator({
                       {profile.label}
                     </span>
                     <Badge variant="outline" className="text-[10px]">
-                      {profile.summary.totalAttempts} attempts
+                      {profile.summary.totalAttempts}{" "}
+                      {profile.summary.totalAttempts === 1
+                        ? "attempt"
+                        : "attempts"}
                     </Badge>
                   </div>
 
