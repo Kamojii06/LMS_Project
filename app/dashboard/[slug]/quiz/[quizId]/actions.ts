@@ -3,7 +3,9 @@
 import { fetchCourseQuizContext } from "@/app/data/quiz/get-student-quiz-data";
 import { requireUser } from "@/app/data/user/require-user";
 import {
+  AdaptiveRecommendation,
   AdaptiveTransitionResult,
+  computeAdaptiveRecommendation,
   computeRequiredCorrectCount,
   evaluateAdaptiveTransition,
   isTextAnswerCorrect,
@@ -13,6 +15,7 @@ import {
   QuizOptionKey,
   SavedAttemptAnswerItem,
 } from "@/lib/adaptive-quiz";
+import { createNotification } from "@/lib/audit-and-notifications";
 import { prisma } from "@/lib/db";
 import { Prisma } from "@/lib/generated/prisma";
 import {
@@ -36,6 +39,7 @@ export type SubmitQuizAttemptResponse =
       failedCritical: boolean;
       isChapterQuiz: boolean;
       transition: AdaptiveTransitionResult;
+      recommendation: AdaptiveRecommendation;
       newlyUnlockedQuizzes: {
         id: string;
         title: string;
@@ -302,6 +306,9 @@ export async function submitQuizAttemptAction(
     ]);
 
     const contextAfter = await fetchCourseQuizContext(course.id, user.id);
+    const recommendation = computeAdaptiveRecommendation(
+      contextAfter.enrichedQuizzes
+    );
 
     const newlyUnlockedQuizzes = contextAfter.enrichedQuizzes
       .filter((q) => lockedBeforeIds.has(q.id) && q.unlocked)
@@ -337,6 +344,17 @@ export async function submitQuizAttemptAction(
       }
     }
 
+    if (!wasHardPassedBefore && transition.hardPassed) {
+      await createNotification({
+        userId: user.id,
+        title: "Quiz Completed",
+        message: unlockedNextChapter
+          ? `Passed "${targetQuiz.title}" and unlocked ${unlockedNextChapter.title}`
+          : `Passed "${targetQuiz.title}" (${correctCount}/${totalQuestions})`,
+        link: `/dashboard/${course.slug}/mastery`,
+      });
+    }
+
     revalidatePath(`/dashboard/${course.slug}`);
     if (targetQuiz.lessonId) {
       revalidatePath(`/dashboard/${course.slug}/${targetQuiz.lessonId}`);
@@ -354,6 +372,7 @@ export async function submitQuizAttemptAction(
       failedCritical,
       isChapterQuiz: targetQuiz.isChapterQuiz,
       transition,
+      recommendation,
       newlyUnlockedQuizzes,
       unlockedNextChapter,
     };

@@ -5,6 +5,7 @@ import Link from "next/link";
 import Image from "next/image";
 import Logo from "@/public/logo.jpg";
 import { ThemeToggle } from "@/components/ui/themeToggle";
+import { NotificationBell } from "@/components/notifications/NotificationBell";
 import { authClient } from "@/lib/auth-client";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { UserDropdown } from "./UserDropdown";
@@ -69,12 +70,15 @@ export function Navbar() {
             <ThemeToggle />
 
             {isPending ? null : session ? (
-              <UserDropdown
-                email={session.user.email}
-                image={userAvatar}
-                name={userDisplayName}
-                isAdmin={isAdmin}
-              />
+              <>
+                <NotificationBell />
+                <UserDropdown
+                  email={session.user.email}
+                  image={userAvatar}
+                  name={userDisplayName}
+                  isAdmin={isAdmin}
+                />
+              </>
             ) : (
               <>
                 <Link
@@ -96,12 +100,15 @@ export function Navbar() {
           <ThemeToggle />
 
           {!isPending && session && (
-            <UserDropdown
-              email={session.user.email}
-              image={userAvatar}
-              name={userDisplayName}
-              isAdmin={isAdmin}
-            />
+            <>
+              <NotificationBell />
+              <UserDropdown
+                email={session.user.email}
+                image={userAvatar}
+                name={userDisplayName}
+                isAdmin={isAdmin}
+              />
+            </>
           )}
 
           <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>

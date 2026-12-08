@@ -422,11 +422,13 @@ export function resolveActiveDifficulty(
 ): {
   difficulty: QuizDifficultyLevel;
   fastTrackedToHard: boolean;
+  remediatedToEasy: boolean;
 } {
   if (existingMastery) {
     return {
       difficulty: existingMastery.currentDifficulty,
       fastTrackedToHard: false,
+      remediatedToEasy: false,
     };
   }
 
@@ -440,6 +442,23 @@ export function resolveActiveDifficulty(
       return {
         difficulty: "Hard",
         fastTrackedToHard: true,
+        remediatedToEasy: false,
+      };
+    }
+
+    const recorded = prerequisiteIds
+      .map((prereqId) => masteryByQuizId.get(prereqId))
+      .filter((m): m is MasterySnapshot => Boolean(m));
+
+    if (
+      recorded.length > 0 &&
+      (recorded.some((m) => m.currentDifficulty === "Easy" && !m.hardPassed) ||
+        recorded.every((m) => (m.bestHardScore ?? 10) < 6.5))
+    ) {
+      return {
+        difficulty: "Easy",
+        fastTrackedToHard: false,
+        remediatedToEasy: true,
       };
     }
   }
@@ -447,6 +466,7 @@ export function resolveActiveDifficulty(
   return {
     difficulty: "Medium",
     fastTrackedToHard: false,
+    remediatedToEasy: false,
   };
 }
 
@@ -516,6 +536,13 @@ export function evaluateAdaptiveTransition(params: {
   let bestHardScore = prevMastery?.bestHardScore ?? null;
   let nextDifficulty: QuizDifficultyLevel = attemptedDifficulty;
 
+  if (passedLevel || attemptedDifficulty === "Hard") {
+    bestHardScore =
+      bestHardScore === null
+        ? score
+        : Math.round(Math.max(bestHardScore, score) * 10) / 10;
+  }
+
   if (attemptedDifficulty === "Easy") {
     if (passedLevel) {
       easyPassed = true;
@@ -528,14 +555,9 @@ export function evaluateAdaptiveTransition(params: {
       mediumPassed = true;
       nextDifficulty = "Hard";
     } else {
-      nextDifficulty = easyPassed ? "Medium" : "Easy";
+      nextDifficulty = !easyPassed || score <= 4 ? "Easy" : "Medium";
     }
   } else {
-    bestHardScore =
-      bestHardScore === null
-        ? score
-        : Math.round(Math.max(bestHardScore, score) * 10) / 10;
-
     if (passedLevel) {
       hardPassed = true;
       nextDifficulty = "Hard";
@@ -735,6 +757,7 @@ export function parseBulkQuizQuestions(
           : "MULTIPLE_CHOICE";
         const opts = normalizeQuizOptions(item?.options);
         const ansRaw = String(item?.correctAnswer ?? "").trim();
+        const isCritical = Boolean(item?.isCritical);
         const explanation = item?.explanation
           ? String(item.explanation).trim()
           : undefined;
@@ -764,6 +787,7 @@ export function parseBulkQuizQuestions(
               questionText: qText,
               options: opts,
               correctAnswer: ansKey,
+              isCritical,
               explanation: explanation || undefined,
               difficulty: diff,
             });
@@ -778,6 +802,7 @@ export function parseBulkQuizQuestions(
               questionType: qType,
               questionText: qText,
               correctAnswer: ansRaw,
+              isCritical,
               explanation: explanation || undefined,
               difficulty: diff,
             });
@@ -1056,3 +1081,463 @@ B. O(log n)
 *C. O(n)
 D. O(n^2)
 Explanation: Merging two sorted halves requires a temporary buffer proportional to n elements (plus O(log n) recursion stack), totaling O(n).`;
+
+export interface AdaptiveQuizNode {
+  id: string;
+  title: string;
+  isChapterQuiz: boolean;
+  chapterTitle: string;
+  lessonId: string | null;
+  fallbackLessonId: string | null;
+  lessonTitle: string;
+  unlocked: boolean;
+  hardPassed: boolean;
+  bestHardScore: number | null;
+  fastTrackedToHard: boolean;
+  remediatedToEasy?: boolean;
+  prerequisiteIds?: string[];
+  questionCount?: number;
+  questionCounts: {
+    total: number;
+    Easy: number;
+    Medium: number;
+    Hard: number;
+  };
+  attempts: {
+    id: string;
+    score: number;
+    passed: boolean;
+  }[];
+}
+
+export interface AdaptiveRecommendation {
+  type: "remediation" | "continue" | "chapter_final" | "reinforce" | "completed";
+  quizId: string | null;
+  quizTitle: string | null;
+  lessonId: string | null;
+  lessonTitle: string | null;
+  reason: string;
+}
+
+export function computeAdaptiveRecommendation(
+  quizzes: AdaptiveQuizNode[]
+): AdaptiveRecommendation {
+  const playable = quizzes.filter((q) => q.questionCounts.total > 0);
+  if (playable.length === 0) {
+    return {
+      type: "completed",
+      quizId: null,
+      quizTitle: null,
+      lessonId: null,
+      lessonTitle: null,
+      reason: "No active quizzes in this course yet",
+    };
+  }
+
+  const failedQuiz = playable.find(
+    (q) =>
+      q.unlocked &&
+      !q.hardPassed &&
+      q.attempts.length > 0 &&
+      !q.attempts[0].passed
+  );
+  if (failedQuiz) {
+    return {
+      type: "remediation",
+      quizId: failedQuiz.id,
+      quizTitle: failedQuiz.title,
+      lessonId: failedQuiz.lessonId ?? failedQuiz.fallbackLessonId,
+      lessonTitle: failedQuiz.lessonTitle,
+      reason:
+        "Recent attempt missed target — review lesson material before retrying",
+    };
+  }
+
+  const nextLessonQuiz = playable.find(
+    (q) => q.unlocked && !q.hardPassed && !q.isChapterQuiz
+  );
+  if (nextLessonQuiz) {
+    return {
+      type: "continue",
+      quizId: nextLessonQuiz.id,
+      quizTitle: nextLessonQuiz.title,
+      lessonId: nextLessonQuiz.lessonId ?? nextLessonQuiz.fallbackLessonId,
+      lessonTitle: nextLessonQuiz.lessonTitle,
+      reason: nextLessonQuiz.fastTrackedToHard
+        ? "High prerequisite mastery — fast-tracked challenge ready"
+        : nextLessonQuiz.remediatedToEasy
+        ? "Adaptive scaffolding enabled from prior results"
+        : "Next unlocked skill in your mastery path",
+    };
+  }
+
+  const nextChapterQuiz = playable.find(
+    (q) => q.unlocked && !q.hardPassed && q.isChapterQuiz
+  );
+  if (nextChapterQuiz) {
+    return {
+      type: "chapter_final",
+      quizId: nextChapterQuiz.id,
+      quizTitle: nextChapterQuiz.title,
+      lessonId: nextChapterQuiz.fallbackLessonId,
+      lessonTitle: nextChapterQuiz.chapterTitle,
+      reason:
+        "All chapter skills mastered — take the Chapter Final Quiz to unlock next chapter",
+    };
+  }
+
+  const reinforceCandidate = playable
+    .filter((q) => q.hardPassed && (q.bestHardScore ?? 10) < 8.5)
+    .sort((a, b) => (a.bestHardScore ?? 10) - (b.bestHardScore ?? 10))[0];
+
+  if (reinforceCandidate) {
+    return {
+      type: "reinforce",
+      quizId: reinforceCandidate.id,
+      quizTitle: reinforceCandidate.title,
+      lessonId:
+        reinforceCandidate.lessonId ?? reinforceCandidate.fallbackLessonId,
+      lessonTitle: reinforceCandidate.lessonTitle,
+      reason: "All skills passed — optional practice to raise mastery score",
+    };
+  }
+
+  return {
+    type: "completed",
+    quizId: null,
+    quizTitle: null,
+    lessonId: null,
+    lessonTitle: null,
+    reason: "All course skills mastered at high proficiency",
+  };
+}
+
+export interface SimQuizDescriptor {
+  id: string;
+  title: string;
+  isChapterQuiz: boolean;
+  prerequisiteIds: string[];
+  questionCount?: number;
+  questionCounts: {
+    total: number;
+    Easy: number;
+    Medium: number;
+    Hard: number;
+  };
+}
+
+export interface ProfileStepTrace {
+  stepNumber: number;
+  quizId: string;
+  quizTitle: string;
+  isChapterQuiz: boolean;
+  attemptNumber: number;
+  difficultyUsed: QuizDifficultyLevel;
+  quotas: Record<QuizDifficultyLevel, number>;
+  simulatedScore: number;
+  passed: boolean;
+  action: string;
+}
+
+export interface ProfileSimulationSummary {
+  totalAttempts: number;
+  totalQuestions: number;
+  easyQuestions: number;
+  mediumQuestions: number;
+  hardQuestions: number;
+  hardRatioPct: number;
+  remediationCount: number;
+  fastTrackCount: number;
+}
+
+export interface LearnerProfileSimulationResult {
+  key: "baseline" | "struggling" | "advanced";
+  label: string;
+  summary: ProfileSimulationSummary;
+  steps: ProfileStepTrace[];
+}
+
+export interface CourseProfileSimulation {
+  isFallbackDemo: boolean;
+  profiles: {
+    baseline: LearnerProfileSimulationResult;
+    struggling: LearnerProfileSimulationResult;
+    advanced: LearnerProfileSimulationResult;
+  };
+}
+
+const FALLBACK_SIM_QUIZZES: SimQuizDescriptor[] = [
+  {
+    id: "demo-skill-1",
+    title: "Skill 1: Core Foundations",
+    isChapterQuiz: false,
+    prerequisiteIds: [],
+    questionCount: 10,
+    questionCounts: { total: 10, Easy: 4, Medium: 4, Hard: 2 },
+  },
+  {
+    id: "demo-skill-2",
+    title: "Skill 2: Applied Practice",
+    isChapterQuiz: false,
+    prerequisiteIds: ["demo-skill-1"],
+    questionCount: 10,
+    questionCounts: { total: 10, Easy: 4, Medium: 4, Hard: 2 },
+  },
+  {
+    id: "demo-chapter-final",
+    title: "Chapter Final Assessment",
+    isChapterQuiz: true,
+    prerequisiteIds: ["demo-skill-1", "demo-skill-2"],
+    questionCount: 10,
+    questionCounts: { total: 10, Easy: 4, Medium: 4, Hard: 2 },
+  },
+];
+
+function summarizeProfileSteps(
+  key: "baseline" | "struggling" | "advanced",
+  label: string,
+  steps: ProfileStepTrace[],
+  remediationCount: number,
+  fastTrackCount: number
+): LearnerProfileSimulationResult {
+  let totalQuestions = 0;
+  let easyQuestions = 0;
+  let mediumQuestions = 0;
+  let hardQuestions = 0;
+
+  for (const s of steps) {
+    easyQuestions += s.quotas.Easy;
+    mediumQuestions += s.quotas.Medium;
+    hardQuestions += s.quotas.Hard;
+    totalQuestions += s.quotas.Easy + s.quotas.Medium + s.quotas.Hard;
+  }
+
+  return {
+    key,
+    label,
+    summary: {
+      totalAttempts: steps.length,
+      totalQuestions,
+      easyQuestions,
+      mediumQuestions,
+      hardQuestions,
+      hardRatioPct:
+        totalQuestions > 0 ? Math.round((hardQuestions / totalQuestions) * 100) : 0,
+      remediationCount,
+      fastTrackCount,
+    },
+    steps,
+  };
+}
+
+export function simulateLearnerProfiles(
+  quizzes: SimQuizDescriptor[]
+): CourseProfileSimulation {
+  const playable = quizzes.filter((q) => q.questionCounts.total > 0);
+  const isFallbackDemo = playable.length === 0;
+  const sourceQuizzes = isFallbackDemo ? FALLBACK_SIM_QUIZZES : playable;
+  const orderedQuizzes = computeTopologicalTiers(sourceQuizzes).flat();
+
+  // 1. Static Baseline (non-adaptive linear Medium delivery)
+  const baselineSteps: ProfileStepTrace[] = orderedQuizzes.map((q, idx) => {
+    const qTotal = Math.max(
+      1,
+      Math.min(q.questionCount ?? 10, q.questionCounts.total)
+    );
+    const quotas = computeDifficultyQuotas(qTotal, "Medium");
+    return {
+      stepNumber: idx + 1,
+      quizId: q.id,
+      quizTitle: q.title,
+      isChapterQuiz: q.isChapterQuiz,
+      attemptNumber: 1,
+      difficultyUsed: "Medium",
+      quotas,
+      simulatedScore: 7.0,
+      passed: true,
+      action: "Fixed Medium Mix",
+    };
+  });
+
+  // 2. Profile A — Developing Learner (Scaffolding & Remediation)
+  const strugglingMastery = new Map<string, MasterySnapshot>();
+  const strugglingSteps: ProfileStepTrace[] = [];
+  let remediationCount = 0;
+
+  for (const q of orderedQuizzes) {
+    const qTotal = Math.max(
+      1,
+      Math.min(q.questionCount ?? 10, q.questionCounts.total)
+    );
+    const resolved = resolveActiveDifficulty(
+      q.prerequisiteIds,
+      strugglingMastery.get(q.id),
+      strugglingMastery
+    );
+
+    if (resolved.remediatedToEasy) {
+      remediationCount += 1;
+      const easyQuotas = computeDifficultyQuotas(qTotal, "Easy");
+      const score = q.isChapterQuiz ? 7.2 : 6.8;
+      const transition = evaluateAdaptiveTransition({
+        attemptedDifficulty: "Easy",
+        score,
+        isChapterQuiz: q.isChapterQuiz,
+        passedOverride: true,
+        prevMastery: null,
+      });
+      strugglingMastery.set(q.id, {
+        currentDifficulty: transition.nextDifficulty,
+        easyPassed: transition.easyPassed,
+        mediumPassed: transition.mediumPassed,
+        hardPassed: transition.hardPassed,
+        bestHardScore: transition.bestHardScore,
+      });
+      strugglingSteps.push({
+        stepNumber: strugglingSteps.length + 1,
+        quizId: q.id,
+        quizTitle: q.title,
+        isChapterQuiz: q.isChapterQuiz,
+        attemptNumber: 1,
+        difficultyUsed: "Easy",
+        quotas: easyQuotas,
+        simulatedScore: score,
+        passed: true,
+        action: "Auto-Scaffolded -> Easy Mix",
+      });
+    } else {
+      const initialQuotas = computeDifficultyQuotas(qTotal, resolved.difficulty);
+      const failScore = 3.5;
+      const failTransition = evaluateAdaptiveTransition({
+        attemptedDifficulty: resolved.difficulty,
+        score: failScore,
+        isChapterQuiz: q.isChapterQuiz,
+        passedOverride: false,
+        prevMastery: null,
+      });
+      remediationCount += 1;
+      strugglingSteps.push({
+        stepNumber: strugglingSteps.length + 1,
+        quizId: q.id,
+        quizTitle: q.title,
+        isChapterQuiz: q.isChapterQuiz,
+        attemptNumber: 1,
+        difficultyUsed: resolved.difficulty,
+        quotas: initialQuotas,
+        simulatedScore: failScore,
+        passed: false,
+        action: "Lesson Review -> Drop to Easy",
+      });
+
+      const retryDifficulty = failTransition.nextDifficulty;
+      const retryQuotas = computeDifficultyQuotas(qTotal, retryDifficulty);
+      const retryScore = q.isChapterQuiz ? 7.0 : 6.0;
+      const passTransition = evaluateAdaptiveTransition({
+        attemptedDifficulty: retryDifficulty,
+        score: retryScore,
+        isChapterQuiz: q.isChapterQuiz,
+        passedOverride: true,
+        prevMastery: failTransition,
+      });
+      strugglingMastery.set(q.id, {
+        currentDifficulty: passTransition.nextDifficulty,
+        easyPassed: passTransition.easyPassed,
+        mediumPassed: passTransition.mediumPassed,
+        hardPassed: passTransition.hardPassed,
+        bestHardScore: passTransition.bestHardScore,
+      });
+      strugglingSteps.push({
+        stepNumber: strugglingSteps.length + 1,
+        quizId: q.id,
+        quizTitle: q.title,
+        isChapterQuiz: q.isChapterQuiz,
+        attemptNumber: 2,
+        difficultyUsed: retryDifficulty,
+        quotas: retryQuotas,
+        simulatedScore: retryScore,
+        passed: true,
+        action: "Passed Scaffolded Attempt",
+      });
+    }
+  }
+
+  // 3. Profile B — High-Mastery Learner (Fast-Track to Hard)
+  const advancedMastery = new Map<string, MasterySnapshot>();
+  const advancedSteps: ProfileStepTrace[] = [];
+  let fastTrackCount = 0;
+
+  for (const q of orderedQuizzes) {
+    const qTotal = Math.max(
+      1,
+      Math.min(q.questionCount ?? 10, q.questionCounts.total)
+    );
+    const resolved = resolveActiveDifficulty(
+      q.prerequisiteIds,
+      advancedMastery.get(q.id),
+      advancedMastery
+    );
+
+    if (resolved.fastTrackedToHard) {
+      fastTrackCount += 1;
+    }
+
+    const quotas = computeDifficultyQuotas(qTotal, resolved.difficulty);
+    const score = resolved.fastTrackedToHard ? 9.2 : 9.5;
+    const transition = evaluateAdaptiveTransition({
+      attemptedDifficulty: resolved.difficulty,
+      score,
+      isChapterQuiz: q.isChapterQuiz,
+      passedOverride: true,
+      prevMastery: null,
+    });
+    advancedMastery.set(q.id, {
+      currentDifficulty: transition.nextDifficulty,
+      easyPassed: transition.easyPassed,
+      mediumPassed: transition.mediumPassed,
+      hardPassed: transition.hardPassed,
+      bestHardScore: transition.bestHardScore,
+    });
+
+    advancedSteps.push({
+      stepNumber: advancedSteps.length + 1,
+      quizId: q.id,
+      quizTitle: q.title,
+      isChapterQuiz: q.isChapterQuiz,
+      attemptNumber: 1,
+      difficultyUsed: resolved.difficulty,
+      quotas,
+      simulatedScore: score,
+      passed: true,
+      action: resolved.fastTrackedToHard
+        ? "Fast-Tracked -> Hard Mix"
+        : "High Mastery -> Unlock Hard Next",
+    });
+  }
+
+  return {
+    isFallbackDemo,
+    profiles: {
+      baseline: summarizeProfileSteps(
+        "baseline",
+        "Static Baseline",
+        baselineSteps,
+        0,
+        0
+      ),
+      struggling: summarizeProfileSteps(
+        "struggling",
+        "Profile A — Developing Learner",
+        strugglingSteps,
+        remediationCount,
+        0
+      ),
+      advanced: summarizeProfileSteps(
+        "advanced",
+        "Profile B — High-Mastery Learner",
+        advancedSteps,
+        0,
+        fastTrackCount
+      ),
+    },
+  };
+}

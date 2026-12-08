@@ -16,6 +16,7 @@ import {
   LayoutDashboard,
   LogOut,
   ShieldCheck,
+  UserCog,
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
@@ -92,6 +93,16 @@ export function UserDropdown({ email, name, image, isAdmin }: iAppProps) {
               aria-hidden="true"
             />
             <span>Dashboard</span>
+          </DropdownMenuItem>
+
+          <DropdownMenuItem render={<Link href="/dashboard/profile" />}>
+            <UserCog
+              size={16}
+              strokeWidth={2}
+              className="opacity-60 mr-2"
+              aria-hidden="true"
+            />
+            <span>Profile</span>
           </DropdownMenuItem>
 
           {isAdmin && (

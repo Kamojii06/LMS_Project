@@ -280,6 +280,7 @@ export function QuizletLearnPlayer({
       requiredCorrect,
       failedCritical,
       transition,
+      recommendation,
       newlyUnlockedQuizzes,
       unlockedNextChapter,
     } = submissionResult;
@@ -362,6 +363,44 @@ export function QuizletLearnPlayer({
                 ))}
               </div>
             )}
+
+            {!passed && quiz.fallbackLessonId && (
+              <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 flex items-center justify-between gap-3">
+                <p className="text-sm font-medium">
+                  Adaptive Recommendation: Review lesson before retrying
+                </p>
+                <Link
+                  href={`/dashboard/${courseSlug}/${quiz.fallbackLessonId}`}
+                  className={buttonVariants({ size: "sm", variant: "outline" })}
+                >
+                  Review Lesson
+                </Link>
+              </div>
+            )}
+
+            {passed &&
+              !unlockedNextChapter &&
+              newlyUnlockedQuizzes.length === 0 &&
+              recommendation.quizId &&
+              recommendation.quizId !== quiz.id && (
+                <div className="rounded-lg border border-primary/30 bg-primary/5 p-3 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium truncate">
+                      Next: {recommendation.quizTitle}
+                    </p>
+                    <p className="text-xs text-muted-foreground truncate">
+                      {recommendation.reason}
+                    </p>
+                  </div>
+                  <Link
+                    href={`/dashboard/${courseSlug}/quiz/${recommendation.quizId}`}
+                    className={buttonVariants({ size: "sm" })}
+                  >
+                    Continue
+                    <ArrowRight className="size-4 ml-1" />
+                  </Link>
+                </div>
+              )}
 
             <div className="flex flex-wrap items-center justify-between gap-3">
               <Link

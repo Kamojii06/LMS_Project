@@ -12,6 +12,75 @@ export async function markLessonComplete(
   const session = await requireUser();
 
   try {
+    const lesson = await prisma.lesson.findUnique({
+      where: { id: lessonId },
+      select: {
+        id: true,
+        Chapter: {
+          select: {
+            id: true,
+            position: true,
+            courseId: true,
+          },
+        },
+      },
+    });
+
+    if (!lesson) {
+      return {
+        status: "error",
+        message: "Lesson not found",
+      };
+    }
+
+    if (session.role !== "admin") {
+      const enrollment = await prisma.enrollment.findUnique({
+        where: {
+          userId_courseId: {
+            userId: session.id,
+            courseId: lesson.Chapter.courseId,
+          },
+        },
+        select: { status: true },
+      });
+
+      if (!enrollment || enrollment.status !== "Active") {
+        return {
+          status: "error",
+          message: "Active enrollment required",
+        };
+      }
+    }
+
+    const precedingChapterQuizzes = await prisma.chapter.findMany({
+      where: {
+        courseId: lesson.Chapter.courseId,
+        position: { lt: lesson.Chapter.position },
+        chapterQuiz: { isNot: null },
+      },
+      select: {
+        chapterQuiz: {
+          select: {
+            masteries: {
+              where: { userId: session.id },
+              select: { hardPassed: true },
+            },
+          },
+        },
+      },
+    });
+
+    const isChapterLocked = precedingChapterQuizzes.some(
+      (ch) => !ch.chapterQuiz?.masteries.some((m) => m.hardPassed)
+    );
+
+    if (isChapterLocked) {
+      return {
+        status: "error",
+        message: "Complete previous chapter quiz first",
+      };
+    }
+
     const lessonQuizzes = await prisma.quiz.findMany({
       where: {
         lessonId,
@@ -54,6 +123,7 @@ export async function markLessonComplete(
       },
     });
 
+    revalidatePath("/dashboard");
     revalidatePath(`/dashboard/${slug}`);
     revalidatePath(`/dashboard/${slug}/${lessonId}`);
 

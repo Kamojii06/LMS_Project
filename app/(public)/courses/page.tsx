@@ -1,10 +1,8 @@
 import { getAllCourses } from "@/app/data/course/get-all-courses";
-import {
-  PublicCourseCard,
-  PublicCourseCardSkeleton,
-} from "../_components/PublicCourseCard";
 import { EmptyState } from "@/components/general/EmptyState";
 import { Suspense } from "react";
+import { CourseCatalogBrowser } from "./_components/CourseCatalogBrowser";
+import { PublicCourseCardSkeleton } from "../_components/PublicCourseCard";
 
 export const dynamic = "force-dynamic";
 
@@ -42,13 +40,7 @@ async function RenderCourses() {
     );
   }
 
-  return (
-    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-      {courses.map((course) => (
-        <PublicCourseCard key={course.id} data={course} />
-      ))}
-    </div>
-  );
+  return <CourseCatalogBrowser courses={courses} />;
 }
 
 function LoadingSkeletonLayout() {

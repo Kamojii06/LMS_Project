@@ -6,13 +6,13 @@ import { redirect } from "next/navigation";
 import { cache } from "react";
 
 export const requireUser = cache(async () => {
-    const session = await auth.api.getSession({
-        headers: await headers(),
-    });
+  const session = await auth.api.getSession({
+    headers: await headers(),
+  });
 
-    if(!session) {
-        return redirect("/login");
-    }
+  if (!session || session.user.banned) {
+    return redirect("/login");
+  }
 
-    return session.user;
+  return session.user;
 });

@@ -34,6 +34,15 @@ export async function getEnrolledCourses() {
                 orderBy: { position: "asc" },
                 select: {
                   id: true,
+                  lessonProgress: {
+                    where: {
+                      userId: user.id,
+                    },
+                    select: {
+                      completed: true,
+                      lessonId: true,
+                    },
+                  },
                 },
               },
             },
@@ -69,6 +78,15 @@ export async function getCoursePlayData(slug: string) {
           id: true,
           title: true,
           position: true,
+          chapterQuiz: {
+            select: {
+              id: true,
+              masteries: {
+                where: { userId: user.id },
+                select: { hardPassed: true },
+              },
+            },
+          },
           lessons: {
             orderBy: { position: "asc" },
             select: {
@@ -78,6 +96,20 @@ export async function getCoursePlayData(slug: string) {
               thumbnailKey: true,
               videoKey: true,
               position: true,
+              lessonProgress: {
+                where: { userId: user.id },
+                select: { completed: true },
+              },
+              quizzes: {
+                where: { isChapterQuiz: false },
+                select: {
+                  id: true,
+                  masteries: {
+                    where: { userId: user.id },
+                    select: { hardPassed: true },
+                  },
+                },
+              },
             },
           },
         },

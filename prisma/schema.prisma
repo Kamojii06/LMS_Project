@@ -21,9 +21,13 @@ model User {
   accounts      Account[]
   courses       Course[]
   enrollment    Enrollment[]
-  lessonProgress LessonProgress[]
-  quizAttempts  QuizAttempt[]
-  quizMasteries UserQuizMastery[]
+  lessonProgress   LessonProgress[]
+  quizAttempts     QuizAttempt[]
+  quizMasteries    UserQuizMastery[]
+  lessonComments   LessonComment[]
+  reportsSubmitted ContentReport[]   @relation("ReporterReports")
+  notifications    Notification[]
+  auditLogs        AdminAuditLog[]
 
   stripeCustomerId String? @unique
 
@@ -160,6 +164,7 @@ model Lesson {
 
   lessonProgress LessonProgress[]
   quizzes        Quiz[]
+  comments       LessonComment[]
 
   @@index([chapterId])
 }
@@ -293,4 +298,73 @@ model UserQuizMastery {
   @@unique([userId, quizId])
   @@index([userId])
   @@index([quizId])
+}
+
+enum ReportStatus {
+  PENDING
+  RESOLVED
+  DISMISSED
+}
+
+model LessonComment {
+  id        String          @id @default(uuid())
+  content   String
+  lessonId  String
+  Lesson    Lesson          @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  userId    String
+  User      User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parentId  String?
+  Parent    LessonComment?  @relation("CommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies   LessonComment[] @relation("CommentReplies")
+  isHidden  Boolean         @default(false)
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+  reports   ContentReport[]
+
+  @@index([lessonId, createdAt])
+  @@index([parentId])
+}
+
+model ContentReport {
+  id           String        @id @default(uuid())
+  reason       String
+  details      String?
+  status       ReportStatus  @default(PENDING)
+  commentId    String
+  Comment      LessonComment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  reporterId   String
+  Reporter     User          @relation("ReporterReports", fields: [reporterId], references: [id], onDelete: Cascade)
+  resolvedById String?
+  createdAt    DateTime      @default(now())
+  resolvedAt   DateTime?
+
+  @@index([status, createdAt])
+  @@index([commentId])
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String
+  User      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  message   String
+  link      String?
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([userId, isRead, createdAt])
+}
+
+model AdminAuditLog {
+  id         String   @id @default(uuid())
+  actorId    String
+  Actor      User     @relation(fields: [actorId], references: [id], onDelete: Cascade)
+  action     String
+  targetType String
+  targetId   String?
+  details    String
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([actorId])
 }

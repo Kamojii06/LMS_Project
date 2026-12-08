@@ -103,7 +103,10 @@ export function RecentAttemptsCard({
                           </span>
                         )}
                       </td>
-                      <td className="px-4 py-2.5 text-muted-foreground">
+                      <td
+                        suppressHydrationWarning
+                        className="px-4 py-2.5 text-muted-foreground"
+                      >
                         {new Date(att.createdAt).toLocaleDateString("en-US", {
                           month: "short",
                           day: "numeric",

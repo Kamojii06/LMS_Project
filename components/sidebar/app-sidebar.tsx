@@ -16,10 +16,13 @@ import {
 } from "@/components/ui/sidebar";
 import {
   BookOpenIcon,
+  ClipboardListIcon,
   GraduationCapIcon,
   HomeIcon,
   LayoutDashboardIcon,
   ListIcon,
+  ShieldAlertIcon,
+  UsersIcon,
 } from "lucide-react";
 import Link from "next/link";
 import Image from "next/image";
@@ -36,6 +39,21 @@ const data = {
       title: "Courses",
       url: "/admin/courses",
       icon: <ListIcon />,
+    },
+    {
+      title: "Users",
+      url: "/admin/users",
+      icon: <UsersIcon />,
+    },
+    {
+      title: "Moderation",
+      url: "/admin/moderation",
+      icon: <ShieldAlertIcon />,
+    },
+    {
+      title: "Audit Logs",
+      url: "/admin/audit-logs",
+      icon: <ClipboardListIcon />,
     },
     {
       title: "Student Portal",

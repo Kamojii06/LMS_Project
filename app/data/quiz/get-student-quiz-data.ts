@@ -2,6 +2,7 @@ import "server-only";
 
 import { requireUser } from "@/app/data/user/require-user";
 import {
+  computeAdaptiveRecommendation,
   computeRequiredCorrectCount,
   computeTopologicalTiers,
   isScorePassingChapterRatio,
@@ -12,6 +13,7 @@ import {
   QuizDifficultyLevel,
   resolveActiveDifficulty,
   sampleAdaptiveQuestions,
+  simulateLearnerProfiles,
 } from "@/lib/adaptive-quiz";
 import { prisma } from "@/lib/db";
 import { notFound } from "next/navigation";
@@ -203,6 +205,7 @@ export async function fetchCourseQuizContext(courseId: string, userId: string) {
     missingPrerequisites: { id: string; title: string }[];
     activeDifficulty: QuizDifficultyLevel;
     fastTrackedToHard: boolean;
+    remediatedToEasy: boolean;
     easyPassed: boolean;
     mediumPassed: boolean;
     hardPassed: boolean;
@@ -229,14 +232,17 @@ export async function fetchCourseQuizContext(courseId: string, userId: string) {
 
   for (const ch of chapters) {
     const chapterLessonQuizIds: string[] = [];
+    let prevLessonQuizIds: string[] = [];
     const pooledQuestionMap = new Map<
       string,
       { id: string; difficulty: string }
     >();
 
     for (const lesson of ch.lessons) {
+      const currentLessonQuizIds: string[] = [];
       for (const quiz of lesson.quizzes) {
         chapterLessonQuizIds.push(quiz.id);
+        currentLessonQuizIds.push(quiz.id);
         for (const q of quiz.questions) {
           pooledQuestionMap.set(q.id, q);
         }
@@ -248,6 +254,8 @@ export async function fetchCourseQuizContext(courseId: string, userId: string) {
         const topoPrereqIds =
           explicitPrereqIds.length > 0
             ? [...explicitPrereqIds]
+            : prevLessonQuizIds.length > 0
+            ? [...prevLessonQuizIds]
             : latestPrecedingChapterQuizId
             ? [latestPrecedingChapterQuizId]
             : [];
@@ -264,12 +272,15 @@ export async function fetchCourseQuizContext(courseId: string, userId: string) {
           }));
 
         const existingMastery = masteryByQuizId.get(quiz.id);
-        const { difficulty: activeDifficulty, fastTrackedToHard } =
-          resolveActiveDifficulty(
-            explicitPrereqIds,
-            existingMastery,
-            masteryByQuizId
-          );
+        const {
+          difficulty: activeDifficulty,
+          fastTrackedToHard,
+          remediatedToEasy,
+        } = resolveActiveDifficulty(
+          topoPrereqIds,
+          existingMastery,
+          masteryByQuizId
+        );
 
         const counts = {
           total: quiz.questions.length,
@@ -316,6 +327,7 @@ export async function fetchCourseQuizContext(courseId: string, userId: string) {
           missingPrerequisites,
           activeDifficulty,
           fastTrackedToHard,
+          remediatedToEasy,
           easyPassed: existingMastery?.easyPassed ?? false,
           mediumPassed: existingMastery?.mediumPassed ?? false,
           hardPassed: existingMastery?.hardPassed ?? false,
@@ -340,6 +352,10 @@ export async function fetchCourseQuizContext(courseId: string, userId: string) {
             };
           }),
         });
+      }
+
+      if (currentLessonQuizIds.length > 0) {
+        prevLessonQuizIds = currentLessonQuizIds;
       }
     }
 
@@ -369,8 +385,15 @@ export async function fetchCourseQuizContext(courseId: string, userId: string) {
         }));
 
       const existingMastery = masteryByQuizId.get(cq.id);
-      const activeDifficulty: QuizDifficultyLevel =
-        existingMastery?.currentDifficulty ?? "Medium";
+      const {
+        difficulty: activeDifficulty,
+        fastTrackedToHard,
+        remediatedToEasy,
+      } = resolveActiveDifficulty(
+        topoPrereqIds,
+        existingMastery,
+        masteryByQuizId
+      );
 
       const counts = {
         total: pooledQuestions.length,
@@ -416,7 +439,8 @@ export async function fetchCourseQuizContext(courseId: string, userId: string) {
         unlocked: missingPrerequisites.length === 0,
         missingPrerequisites,
         activeDifficulty,
-        fastTrackedToHard: false,
+        fastTrackedToHard,
+        remediatedToEasy,
         easyPassed: existingMastery?.easyPassed ?? false,
         mediumPassed: existingMastery?.mediumPassed ?? false,
         hardPassed: existingMastery?.hardPassed ?? false,
@@ -527,6 +551,8 @@ export async function getCourseMasteryMapData(slug: string) {
 
   const quizMetaById = new Map(enrichedQuizzes.map((q) => [q.id, q]));
   const tiers = computeTopologicalTiers(enrichedQuizzes);
+  const recommendation = computeAdaptiveRecommendation(enrichedQuizzes);
+  const simulation = simulateLearnerProfiles(enrichedQuizzes);
 
   const masteredCount = enrichedQuizzes.filter((q) => q.hardPassed).length;
   const unlockedCount = enrichedQuizzes.filter((q) => q.unlocked).length;
@@ -535,6 +561,8 @@ export async function getCourseMasteryMapData(slug: string) {
     course,
     quizzes: enrichedQuizzes,
     tiers,
+    recommendation,
+    simulation,
     stats: {
       totalQuizzes: enrichedQuizzes.length,
       masteredCount,

@@ -8,21 +8,34 @@ import { EmptyState } from "@/components/general/EmptyState";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Progress } from "@/components/ui/progress";
 import { useConstructUrl } from "@/hooks/use-construct-url";
-import { BookOpen, PlayCircle, TimerIcon } from "lucide-react";
+import { BookOpen, CheckCircle2, PlayCircle, TimerIcon } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 
 function EnrolledCourseCard({ course }: { course: EnrolledCourseType }) {
   const thumbnailUrl = useConstructUrl(course.fileKey);
-  const totalLessons = course.chapter.reduce(
-    (sum, ch) => sum + ch.lessons.length,
-    0
-  );
+  const lessons = course.chapter.flatMap((ch) => ch.lessons);
+  const totalLessons = lessons.length;
+  const completedLessons = lessons.filter((lesson) =>
+    lesson.lessonProgress.some((p) => p.completed)
+  ).length;
+  const progressPercent =
+    totalLessons > 0 ? Math.round((completedLessons / totalLessons) * 100) : 0;
+  const isCourseCompleted =
+    totalLessons > 0 && completedLessons === totalLessons;
 
   return (
     <Card className="group relative py-0 gap-0">
-      <Badge className="absolute top-2 right-2 z-10">{course.level}</Badge>
+      {isCourseCompleted ? (
+        <Badge className="absolute top-2 right-2 z-10 bg-emerald-600 text-white hover:bg-emerald-600">
+          <CheckCircle2 className="size-3 mr-1" />
+          Completed
+        </Badge>
+      ) : (
+        <Badge className="absolute top-2 right-2 z-10">{course.level}</Badge>
+      )}
 
       <Image
         width={600}
@@ -57,12 +70,28 @@ function EnrolledCourseCard({ course }: { course: EnrolledCourseType }) {
           </div>
         </div>
 
+        <div className="mt-4 space-y-1.5">
+          <div className="flex items-center justify-between text-xs text-muted-foreground">
+            <span>
+              {completedLessons}/{totalLessons} lessons
+            </span>
+            <span className="font-medium text-foreground">
+              {progressPercent}%
+            </span>
+          </div>
+          <Progress value={progressPercent} className="h-1.5" />
+        </div>
+
         <Link
           href={`/dashboard/${course.slug}`}
-          className={buttonVariants({ className: "w-full mt-auto pt-0 mt-4" })}
+          className={buttonVariants({ className: "w-full mt-4" })}
         >
           <PlayCircle className="size-4 mr-1" />
-          Watch Course
+          {isCourseCompleted
+            ? "Review Course"
+            : completedLessons > 0
+            ? "Continue Learning"
+            : "Start Course"}
         </Link>
       </CardContent>
     </Card>
