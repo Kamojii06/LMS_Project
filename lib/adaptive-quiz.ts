@@ -816,26 +816,75 @@ export function parseBulkQuizQuestions(
     }
   }
 
-  const blocks = trimmed
-    .split(/\r?\n\s*\r?\n+/)
-    .map((b) => b.trim())
-    .filter(Boolean);
+  const optionLineRegex = /^(\*)?\s*\(?([ABCD])\)?(\*)?\s*[.):\-]\s*(.+)$/i;
+  const parenOptionLineRegex = /^(\*)?\s*\(([ABCD])\)\s+(.+)$/i;
+  const answerMetaRegex = /^(?:Answer|Correct(?:\s+Answer)?|Đáp\s*án)\s*[:=]\s*(.+)$/i;
+  const explanationMetaRegex = /^(?:Explanation|Explain|Note|Giải\s*thích)\s*[:=]\s*(.+)$/i;
+  const explicitQuestionHeaderRegex =
+    /^(?:\[(?:Easy|Medium|Hard|Handwriting|Write|Input|Text|Critical|Knockout)\]|(?:Q|Question|Câu|Bài)\s*\d*\s*[:.)]|\d+\s*[:.)])/i;
+
+  const isOptionOrMetaLine = (line: string) =>
+    optionLineRegex.test(line) ||
+    parenOptionLineRegex.test(line) ||
+    answerMetaRegex.test(line) ||
+    explanationMetaRegex.test(line);
+
+  const blocks: string[][] = [];
+  let currentLines: string[] = [];
+  let hasSeenBodyLines = false;
+  let hadBlankLineBefore = false;
+
+  for (const rawLine of trimmed.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || /^[-=]{3,}$/.test(line)) {
+      if (currentLines.length > 0) {
+        hadBlankLineBefore = true;
+      }
+      continue;
+    }
+
+    const isMetaOrOption = isOptionOrMetaLine(line);
+    const startsNewQuestion =
+      currentLines.length > 0 &&
+      !isMetaOrOption &&
+      (hasSeenBodyLines ||
+        (hadBlankLineBefore && explicitQuestionHeaderRegex.test(line)));
+
+    if (startsNewQuestion) {
+      blocks.push(currentLines);
+      currentLines = [line];
+      hasSeenBodyLines = false;
+      hadBlankLineBefore = false;
+      continue;
+    }
+
+    currentLines.push(line);
+    if (isMetaOrOption) {
+      hasSeenBodyLines = true;
+    }
+    hadBlankLineBefore = false;
+  }
+
+  if (currentLines.length > 0) {
+    blocks.push(currentLines);
+  }
 
   const questions: ParsedBulkQuestion[] = [];
   const errors: string[] = [];
 
-  blocks.forEach((block, idx) => {
-    const lines = block
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .filter(Boolean);
-
+  blocks.forEach((lines, idx) => {
     if (lines.length < 2) {
       errors.push(`Block #${idx + 1} is incomplete.`);
       return;
     }
 
-    let questionLine = lines[0];
+    const bodyStartIndex = lines.findIndex((line, i) => i > 0 && isOptionOrMetaLine(line));
+    if (bodyStartIndex === -1) {
+      errors.push(`Block #${idx + 1} is incomplete.`);
+      return;
+    }
+
+    let questionLine = lines.slice(0, bodyStartIndex).join("\n").trim();
     let difficulty: QuizDifficultyLevel = defaultDifficulty;
     let questionType: QuestionType = "MULTIPLE_CHOICE";
     let isCritical = false;
@@ -844,7 +893,7 @@ export function parseBulkQuizQuestions(
     let tagMatched = true;
     while (tagMatched) {
       tagMatched = false;
-      const diffMatch = questionLine.match(/^\[(Easy|Medium|Hard)\]\s*(.+)$/i);
+      const diffMatch = questionLine.match(/^\[(Easy|Medium|Hard)\]\s*([\s\S]+)$/i);
       if (diffMatch) {
         const matchedLevel =
           diffMatch[1].charAt(0).toUpperCase() +
@@ -858,7 +907,7 @@ export function parseBulkQuizQuestions(
       }
 
       const typeMatch = questionLine.match(
-        /^\[(Handwriting|Write|Input|Text)\]\s*(.+)$/i
+        /^\[(Handwriting|Write|Input|Text)\]\s*([\s\S]+)$/i
       );
       if (typeMatch) {
         const tagLower = typeMatch[1].toLowerCase();
@@ -871,7 +920,7 @@ export function parseBulkQuizQuestions(
         continue;
       }
 
-      const critMatch = questionLine.match(/^\[(Critical|Knockout)\]\s*(.+)$/i);
+      const critMatch = questionLine.match(/^\[(Critical|Knockout)\]\s*([\s\S]+)$/i);
       if (critMatch) {
         isCritical = true;
         questionLine = critMatch[2].trim();
@@ -879,22 +928,22 @@ export function parseBulkQuizQuestions(
       }
     }
 
-    questionLine = questionLine.replace(/^(Q\d*[:.)]\s*|\d+[:.)]\s*)/i, "").trim();
+    questionLine = questionLine
+      .replace(/^((?:Q|Question|Câu|Bài)\s*\d*[:.)]\s*|\d+[:.)]\s*)/i, "")
+      .trim();
 
     if (questionType !== "MULTIPLE_CHOICE") {
       let targetAnswer = "";
       let explanation: string | undefined;
 
-      for (let i = 1; i < lines.length; i++) {
+      for (let i = bodyStartIndex; i < lines.length; i++) {
         const line = lines[i];
-        const ansMatch = line.match(/^(?:Answer|Correct)\s*[:=]\s*(.+)$/i);
+        const ansMatch = line.match(answerMetaRegex);
         if (ansMatch) {
           targetAnswer = ansMatch[1].trim();
           continue;
         }
-        const expMatch = line.match(
-          /^(?:Explanation|Explain|Note)\s*[:=]\s*(.+)$/i
-        );
+        const expMatch = line.match(explanationMetaRegex);
         if (expMatch) {
           explanation = expMatch[1].trim();
         }
@@ -918,37 +967,44 @@ export function parseBulkQuizQuestions(
       return;
     }
 
-    if (lines.length < 5) {
-      errors.push(
-        `Block #${idx + 1} needs 4 options A-D (or prefix [Handwriting] / [Input] with Answer: ...).`
-      );
-      return;
-    }
-
     const options: Partial<QuizOptionsMap> = {};
     let correctAnswer: QuizOptionKey | null = null;
     let explanation: string | undefined;
 
-    for (let i = 1; i < lines.length; i++) {
+    for (let i = bodyStartIndex; i < lines.length; i++) {
       const line = lines[i];
 
-      const answerLineMatch = line.match(/^(?:Answer|Correct)\s*[:=]\s*([ABCD])\b/i);
+      const answerLineMatch = line.match(
+        /^(?:Answer|Correct(?:\s+Answer)?|Đáp\s*án)\s*[:=]\s*([ABCD])\b/i
+      );
       if (answerLineMatch) {
         correctAnswer = answerLineMatch[1].toUpperCase() as QuizOptionKey;
         continue;
       }
 
-      const explanationMatch = line.match(/^(?:Explanation|Explain|Note)\s*[:=]\s*(.+)$/i);
+      const explanationMatch = line.match(explanationMetaRegex);
       if (explanationMatch) {
         explanation = explanationMatch[1].trim();
         continue;
       }
 
-      const optMatch = line.match(/^(\*)?\s*([ABCD])[.):\-]\s*(.+)$/i);
+      const optMatch = line.match(optionLineRegex);
       if (optMatch) {
-        const isStarred = Boolean(optMatch[1]);
+        const isStarred = Boolean(optMatch[1] || optMatch[3]);
         const key = optMatch[2].toUpperCase() as QuizOptionKey;
-        const text = optMatch[3].trim();
+        const text = optMatch[4].trim();
+        options[key] = text;
+        if (isStarred) {
+          correctAnswer = key;
+        }
+        continue;
+      }
+
+      const parenOptMatch = line.match(parenOptionLineRegex);
+      if (parenOptMatch) {
+        const isStarred = Boolean(parenOptMatch[1]);
+        const key = parenOptMatch[2].toUpperCase() as QuizOptionKey;
+        const text = parenOptMatch[3].trim();
         options[key] = text;
         if (isStarred) {
           correctAnswer = key;
