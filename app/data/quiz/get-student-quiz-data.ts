@@ -4,7 +4,6 @@ import { requireUser } from "@/app/data/user/require-user";
 import {
   computeAdaptiveRecommendation,
   computeRequiredCorrectCount,
-  computeTopologicalTiers,
   isScorePassingChapterRatio,
   MasterySnapshot,
   normalizeAttemptAnswers,
@@ -13,7 +12,6 @@ import {
   QuizDifficultyLevel,
   resolveActiveDifficulty,
   sampleAdaptiveQuestions,
-  simulateLearnerProfiles,
 } from "@/lib/adaptive-quiz";
 import { prisma } from "@/lib/db";
 import { notFound } from "next/navigation";
@@ -533,7 +531,8 @@ export async function getCourseMasteryMapData(slug: string) {
         },
       },
       orderBy: { createdAt: "desc" },
-      take: 25,
+      // 2026-12-10: Mastery page only shows the 5 latest attempts now.
+      take: 5,
       include: {
         Quiz: {
           select: {
@@ -550,24 +549,20 @@ export async function getCourseMasteryMapData(slug: string) {
   ]);
 
   const quizMetaById = new Map(enrichedQuizzes.map((q) => [q.id, q]));
-  const tiers = computeTopologicalTiers(enrichedQuizzes);
   const recommendation = computeAdaptiveRecommendation(enrichedQuizzes);
-  const simulation = simulateLearnerProfiles(enrichedQuizzes);
 
+  // 2026-12-10: Simplified payload for the refined Mastery page — the
+  // topological tiers and learner-profile simulation are no longer rendered
+  // for students (both helpers remain in lib/adaptive-quiz for tests/reports).
   const masteredCount = enrichedQuizzes.filter((q) => q.hardPassed).length;
-  const unlockedCount = enrichedQuizzes.filter((q) => q.unlocked).length;
 
   return {
     course,
     quizzes: enrichedQuizzes,
-    tiers,
     recommendation,
-    simulation,
     stats: {
       totalQuizzes: enrichedQuizzes.length,
       masteredCount,
-      unlockedCount,
-      totalAttempts: recentCourseAttempts.length,
     },
     recentAttempts: recentCourseAttempts.map((a) => {
       const qMeta = quizMetaById.get(a.quizId);
