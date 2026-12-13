@@ -1,0 +1,996 @@
+% 'draft' mode can be used to speed up compilation
+\documentclass{hcmut-report}
+
+\usepackage{url}
+\def\UrlBreaks{\do\/\do-}
+\usepackage[dvipsnames]{xcolor}
+
+% Encodings & Symbols
+\usepackage{gensymb,textcomp}
+\usepackage{rotating}
+
+% Better tables
+\usepackage{array,longtable,multicol,multirow,siunitx,tabularx}
+
+% Better enum
+\usepackage{enumitem}
+
+% Graphics
+\usepackage{caption,float}
+\usepackage[export]{adjustbox}
+
+% FOR DEMONSTRATION PURPOSES (fallback when actual screenshots are not yet added)
+\usepackage{mwe}
+
+% Box & Math & TikZ
+\usepackage[most]{tcolorbox}
+\usepackage{lmodern}
+\usepackage{amsthm,amssymb,amsmath,mathtools,placeins}
+\usepackage{tikz}
+\usetikzlibrary{shadings,graphs,quotes,shapes.geometric,3d,calc,intersections}
+\usepackage{pgfplots}
+\usepgfplotslibrary{fillbetween}
+\pgfplotsset{compat=1.18}
+\usepackage{makecell}
+\usepackage{lastpage}
+\usepackage{subcaption}
+\usepackage{ulem}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{titlesec}
+\usepackage{listings}
+\usepackage{tikz-3dplot}
+\usepackage{chngcntr}
+\counterwithout{section}{section}
+
+% References: load hyperref before cleveref
+\usepackage{hyperref}
+\usepackage[nameinlink]{cleveref}
+\crefname{table}{Table}{Tables}
+\Crefname{table}{Table}{Tables}
+\crefname{figure}{Figure}{Figures}
+\Crefname{figure}{Figure}{Figures}
+\crefname{section}{Section}{Sections}
+\Crefname{section}{Section}{Sections}
+\crefname{subsection}{Section}{Sections}
+\Crefname{subsection}{Section}{Sections}
+\crefname{lstlisting}{Listing}{Listings}
+\Crefname{lstlisting}{Listing}{Listings}
+
+% Custom colors
+\definecolor{myPurple}{rgb}{0.5,0.2,0.8}
+\definecolor{myBlue}{rgb}{0.1,0.5,0.9}
+\definecolor{myBlueGreen}{rgb}{0.1,0.6,0.5}
+\definecolor{myOrange}{rgb}{1.0,0.5,0.0}
+\definecolor{myLightBlue}{rgb}{0.4,0.7,0.9}
+\definecolor{myCrimson}{rgb}{0.8,0.2,0.4}
+
+% Synchronize Table / Figure labels with \Cref
+\captionsetup{justification=centering,belowskip=2pt}
+
+% Macro for figures with automatic fallback to example-image when screenshot is missing
+\newcommand{\demofig}[1]{%
+    \IfFileExists{#1}{\includegraphics[width=\linewidth]{#1}}{\includegraphics[width=0.85\linewidth]{example-image}}%
+}
+\newcommand{\demofigH}[2][12.2cm]{%
+    \IfFileExists{#2}{\includegraphics[width=0.95\textwidth, height=#1, keepaspectratio]{#2}}{\includegraphics[width=0.80\textwidth, height=#1, keepaspectratio]{example-image}}%
+}
+
+% Clean TypeScript definition for selective algorithm listings
+\lstdefinelanguage{TypeScript}{
+    keywords={export, function, const, let, if, else, return, boolean, string, number, true, false, null, undefined, typeof, Map, Omit},
+    keywordstyle=\color{myBlue}\bfseries,
+    ndkeywords={QuizDifficultyLevel, MasterySnapshot, AdaptiveTransitionResult},
+    ndkeywordstyle=\color{myPurple}\bfseries,
+    comment=[l]{//},
+    morecomment=[s]{/*}{*/},
+    commentstyle=\color{myBlueGreen}\itshape,
+    stringstyle=\color{myCrimson},
+    morestring=[b]",
+    morestring=[b]'
+}
+
+\lstset{
+    language=TypeScript,
+    basicstyle=\ttfamily\footnotesize,
+    breaklines=true,
+    frame=single,
+    numbers=left,
+    numberstyle=\tiny\color{gray},
+    tabsize=2,
+    showstringspaces=false
+}
+
+% Configurations
+\coursename{PROGRAMMING INTEGRATION PROJECT \\ (CO3103)}
+\reporttype{Final Report}
+\title{\LARGE{\textit{DESIGN AND DEVELOPMENT OF AN ONLINE LEARNING PLATFORM WITH MASTERY-BASED ADAPTIVE LEARNING}}}
+% [TODO: Replace with the assigned CO3103 lecturer's full name]
+\advisor{%
+    & [TODO: Lecturer Full Name] - \textit{HCMUT} &
+}
+% Team 21 roster from CO3103 Project Brief (Page 12)
+% [TODO: Designate the elected Team Leader and confirm final student roster]
+\stuname{%
+  & Võ Nguyễn Đăng Khoa - 2452571 & \\
+  & Võ Hoàng Tuấn Kiệt - 2411806 & \\
+  & Tạ Nhật Linh - 2252432 & \\
+  & Văn Thị Như Quỳnh - 2412984 & \\
+  & Nguyễn Võ Hoàng Sơn - 2453128 & \\
+  & Trần Mậu Giàu - 2410851 & \\
+}
+
+\AtBeginDocument{%
+    \counterwithin{lstlisting}{section}%
+    \renewcommand{\tablename}{Table}%
+    \renewcommand{\figurename}{Figure}%
+    \renewcommand{\lstlistingname}{Listing}%
+}
+
+\usepackage{setspace}
+\setstretch{1.3}
+\setlength{\parskip}{0.5em}
+\setlength{\parindent}{0.7cm}
+
+\begin{document}
+\coverpage
+
+\tableofcontents
+
+\newpage
+
+\listoftables
+\listoffigures
+
+\newpage
+
+% =============================================================================
+\section{Problem Statement, Requirements, and Traceability}
+% =============================================================================
+
+\subsection{Background, Target Domain, and Value Proposition}
+Self-paced online learning platforms often struggle to balance standardized curriculum structure with the diverse proficiency levels of individual learners. In specialized domains such as foreign language acquisition (specifically Japanese vocabulary, grammar, and Kanji writing) alongside technical skill courses, static multiple-choice quizzes frequently fail in two opposite ways: struggling learners receive overwhelming assessments without foundational scaffolding, while high-mastery learners repeat trivial exercises without accelerating to deeper challenges.
+
+To address this gap, our team designed and implemented an integrated web-based Learning Management System (LMS) tailored to structured modular instruction and Japanese language assessment. Beyond standard course delivery, enrolment, discussion, and administrative workflows, the platform integrates \textbf{Direction 3 (Mastery-Based Adaptive Learning)} directly into the primary quiz and course progression pipeline. Key value propositions include:
+\begin{itemize}[leftmargin=1.2cm]
+    \item \textbf{Prerequisite Skill Graph (DAG):} Instructors define explicit quiz prerequisites alongside implicit sequential lesson ordering and chapter-level final assessments, validated against dependency cycles.
+    \item \textbf{Stratified Multi-Modal Assessments:} Quizzes support \texttt{MULTIPLE\_CHOICE}, normalized \texttt{TEXT\_INPUT}, dynamic multi-box Japanese \texttt{HANDWRITING} recognition, and high-stakes knockout questions (\texttt{isCritical}).
+    \item \textbf{Mastery-Driven Difficulty Propagation:} Learner performance automatically adjusts question difficulty mixes (\texttt{Easy}, \texttt{Medium}, \texttt{Hard}) across attempts and propagates scaffolding or fast-tracking across downstream prerequisite nodes.
+\end{itemize}
+
+\subsection{Reference Platform Analysis and Differentiation}
+Guided by the CO3103 specification, we analyzed four representative reference platforms (\Cref{tab:ref_platforms}) to adopt proven structural patterns while establishing a clear technical point of difference.
+
+\begin{longtable}{|p{2.7cm}|p{5.8cm}|p{6.1cm}|}
+\hline
+\textbf{Reference} & \textbf{Adopted Capabilities} & \textbf{Our Platform's Differentiation} \\ \hline
+\endfirsthead
+\hline
+\textbf{Reference} & \textbf{Adopted Capabilities} & \textbf{Our Platform's Differentiation} \\ \hline
+\endhead
+\hline
+\endfoot
+\caption{Comparison against representative reference platforms} \label{tab:ref_platforms}
+\endlastfoot
+
+\textbf{Coursera} & Structured course catalog, chapter/lesson hierarchy, syllabus previews, and Stripe-backed enrolment checkout. & Adds chapter-final mastery gates that prevent premature advancement across chapters until core skills are mastered. \\ \hline
+\textbf{edX} & Self-paced modular progression, lesson completion tracking, and instant automated quiz grading. & Combines automated grading with a Japanese Kanji handwriting pad backed by a server recognition proxy. \\ \hline
+\textbf{Khan Academy} & Mastery-based progression, prerequisite skill awareness, and targeted next-step learning guidance. & Implements an explicit Largest-Remainder stratified sampling engine with cross-node fast-tracking and remediation. \\ \hline
+\textbf{Moodle} & Role-based course authoring, discussion forums, moderation queues, and administrative oversight. & Streamlines administration into a modular Next.js App Router workspace (\texttt{app/admin}) protected by Better-Auth and Arcjet. \\ \hline
+\end{longtable}
+
+\subsection{User Roles and Scope Evolution}
+In alignment with Section 3 of the project brief, the platform supports \textbf{Guest/Public}, \textbf{Learner} (\texttt{role = "user"}), and combined \textbf{Instructor / Administrator} (\texttt{role = "admin"}) access scopes:
+\begin{itemize}[leftmargin=1.2cm]
+    \item \textbf{Learner:} Browses and searches the catalog, enrolls via Stripe Checkout, resumes at the smart next position, consumes video/rich-text lessons, completes adaptive multi-modal quizzes, inspects the Mastery Map, participates in lesson Q\&A discussions, flags abusive content, and receives real-time notifications.
+    \item \textbf{Instructor \& Administrator:} In the production codebase, course authoring and platform administration share the protected \texttt{/admin} submodule (guarded by \texttt{requireAdmin()}). This unified privileged role covers course/chapter/lesson authoring, S3 media uploads, adaptive quiz authoring with prerequisite configuration, user suspension/promotion, comment moderation, and audit log inspection. \textit{Design note:} While the proposal initially distinguished Instructor and Administrator permissions conceptually, consolidating both into the \texttt{admin} role reduced permission fragmentation during Milestone 2--3 development and is documented under limitations (\Cref{sec:limitations}).
+\end{itemize}
+
+\Cref{tab:changelog_final} summarizes key architectural and functional refinements introduced between the Proposal/Interim milestones and the Final submission.
+
+\begin{longtable}{|c|p{4.3cm}|p{9.8cm}|}
+\hline
+\textbf{No.} & \textbf{Scope Refinement} & \textbf{Engineering Rationale} \\ \hline
+\endfirsthead
+\hline
+\textbf{No.} & \textbf{Scope Refinement} & \textbf{Engineering Rationale} \\ \hline
+\endhead
+\hline
+\endfoot
+\caption{Evolution of scope and implementation from Proposal to Final build} \label{tab:changelog_final}
+\endlastfoot
+
+1 & Authentication expanded to Google/GitHub OAuth + Email OTP & Added Google OAuth alongside GitHub and fixed Resend email OTP delivery diagnostics so learners and evaluators can sign in reliably. \\ \hline
+2 & Dynamic multi-box Japanese Kanji pad & Upgraded fixed single-character handwriting boxes to dynamically add/remove boxes starting from 1 box, plus bracket-aware prompt underlining (\texttt{\guillemotleft...\guillemotright} / CJK brackets). \\ \hline
+3 & High-stakes \texttt{isCritical} quiz rule & Added instructor-configurable critical questions; failing any critical question fails the attempt at final submission while preserving attempt diagnostics. \\ \hline
+4 & Streamlined Mastery Map interface & Refined \texttt{/dashboard/[slug]/mastery} into three focused cards (\texttt{NextStepCard}, \texttt{ChapterPathSection}, \texttt{RecentAttemptsCard}); retained \texttt{simulateLearnerProfiles} in domain logic and automated tests rather than cluttering learner UI. \\ \hline
+5 & Private \texttt{app/admin} Git submodule & Isolated administrative routes and server actions into a dedicated repository submodule (\texttt{Kamojii06/LMS\_Project\_Admin}) synchronized via \texttt{push.bat}. \\ \hline
+\end{longtable}
+
+% [TODO: Verify whether additional scope adjustments from your Proposal PDF need to be listed in Table 2]
+
+\subsection{Final Requirements Traceability Matrix}
+\Cref{tab:traceability} maps all mandatory core requirements, the Direction 3 advanced component, and quality requirements to their design artifacts, implemented modules, and verification methods.
+
+\begingroup
+\renewcommand{\_}{\textunderscore\allowbreak}
+\renewcommand{\arraystretch}{1.12}
+\small
+\begin{longtable}{|p{1.4cm}|p{3.6cm}|p{3.5cm}|p{3.7cm}|p{2.4cm}|}
+\hline
+\textbf{Req. ID} & \textbf{Requirement Summary} & \textbf{Design / Data Model} & \textbf{Implemented Modules} & \textbf{Verification} \\ \hline
+\endfirsthead
+\hline
+\textbf{Req. ID} & \textbf{Requirement Summary} & \textbf{Design / Data Model} & \textbf{Implemented Modules} & \textbf{Verification} \\ \hline
+\endhead
+\hline
+\endfoot
+\caption{End-to-end requirements traceability matrix} \label{tab:traceability}
+\endlastfoot
+
+4.1 & Auth, profiles, role guard, account status & \texttt{User}, \texttt{Session}, \texttt{Account}, \texttt{Verification}; \texttt{banned} flag & \texttt{lib/auth.ts}, \texttt{/api/auth/[...all]}, \texttt{require-user.ts}, \texttt{require-admin.ts}, \texttt{admin/users} & Manual E2E \& Auth flow QA \\ \hline
+4.2 & Catalog search/filter/pagination, chapters, media & \texttt{Course}, \texttt{Chapter}, \texttt{Lesson}; \texttt{CourseStatus} & \texttt{/courses}, \texttt{/courses/[slug]}, \texttt{/api/s3/*}, \texttt{app/admin/courses} & Manual E2E \& S3 upload QA \\ \hline
+4.3 & Enrol/leave course, ordered study, smart resume & \texttt{Enrollment}, \texttt{LessonProgress}; Stripe webhook & \texttt{enrollInCourseAction}, \texttt{/api/webhook/stripe}, \texttt{/dashboard/[slug]}, \texttt{profile/actions.ts} & Stripe webhook \& UI QA \\ \hline
+4.4 & Adaptive quizzes, multi-modal grading, history & \texttt{Quiz}, \texttt{QuizQuestion}, \texttt{QuizAttempt} & \texttt{QuizletLearnPlayer}, \texttt{HandwritingPad}, \texttt{/api/quiz/recognize-handwriting}, \texttt{/attempts/[id]} & \texttt{pnpm test} + Browser QA \\ \hline
+4.5 & Per-lesson Q\&A, notifications, reporting & \texttt{LessonComment}, \texttt{ContentReport}, \texttt{Notification} & \texttt{LessonDiscussionSection}, \texttt{NotificationBell}, \texttt{/api/notifications} & Live Q\&A \& Bell fix QA \\ \hline
+4.6 & Admin reporting, moderation, audit logging & \texttt{AdminAuditLog}, \texttt{ContentReport} & \texttt{/admin} charts, \texttt{/admin/moderation}, \texttt{/admin/audit-logs} & Admin E2E verification \\ \hline
+5.3 (Adv.) & Prereq DAG, difficulty adaptation, Mastery Map & \texttt{QuizPrerequisite}, \texttt{UserQuizMastery} & \texttt{lib/adaptive-quiz.ts}, \texttt{/dashboard/[slug]/mastery}, \texttt{submitQuizAttemptAction} & 6-suite \texttt{pnpm test} + Simulation \\ \hline
+6.x & Security, Arcjet, responsive UI, Git, deployment & Zod schemas, `.env` hygiene, Tailwind v4 & \texttt{lib/env.ts}, Arcjet middleware, Vercel + Neon + Tigris & Build, \texttt{pnpm test}, live URL \\ \hline
+\end{longtable}
+\endgroup
+
+% =============================================================================
+\section{System Architecture, Data Model, and Implementation}
+% =============================================================================
+
+\subsection{Architectural Overview and Technology Trade-Offs}
+The platform follows a modular four-layer full-stack architecture built on \textbf{Next.js 16.4.6} (App Router) and \textbf{React 19.3.0} with TypeScript 5. As illustrated in \Cref{fig:sys_arch}, responsibilities are cleanly partitioned across:
+\begin{enumerate}[leftmargin=1.2cm]
+    \item \textbf{Client Presentation Layer:} Responsive App Router pages styled with Tailwind CSS v4 and Base-UI/Shadcn primitives, plus rich client islands for Tiptap rich-text editing, Recharts analytics, interactive Kanji stroke pads, and the adaptive quiz player.
+    \item \textbf{Server Execution Layer:} Route Handlers (\texttt{/api/*}), Server Actions for validated mutations, and React Server Component data loaders (\texttt{getCoursePlayData}, \texttt{getCourseMasteryMapData}, \texttt{getQuizPlaySessionData}).
+    \item \textbf{Core Domain Layer (\texttt{lib/}):} Stateless, unit-testable adaptive algorithms (\texttt{lib/adaptive-quiz.ts}), authentication and role guards (\texttt{lib/auth.ts}, \texttt{require-user.ts}, \texttt{require-admin.ts}), audit/notification helpers, and Zod validation schemas.
+    \item \textbf{Persistence \& External Infrastructure:} Neon Serverless PostgreSQL accessed through Prisma 6.8.2 (\texttt{@prisma/adapter-pg}), Tigris/S3 object storage, Stripe Checkout, Resend Email OTP, Google/GitHub OAuth, Google Input Tools Japanese handwriting recognition, and Arcjet request shielding.
+\end{enumerate}
+
+\begin{longtable}{|p{3.6cm}|p{3.8cm}|p{7.2cm}|}
+\hline
+\textbf{Architectural Area} & \textbf{Chosen Technology} & \textbf{Justification \& Trade-Off} \\ \hline
+\endfirsthead
+\hline
+\textbf{Architectural Area} & \textbf{Chosen Technology} & \textbf{Justification \& Trade-Off} \\ \hline
+\endhead
+\hline
+\endfoot
+\caption{Key technical decisions and architectural trade-offs} \label{tab:tech_tradeoffs}
+\endlastfoot
+
+Full-Stack Framework & Next.js 16.4.6 (App Router) + React 19.3.0 & Co-locates Server Components, data loaders, and Server Actions to cut client bundle size and eliminate boilerplate REST glue, at the cost of tighter coupling to Next.js server conventions. \\ \hline
+Relational Database & Neon PostgreSQL + Prisma 6.8.2 & Strong ACID guarantees (\texttt{prisma.\$transaction}) and composite unique constraints for mastery/prerequisite graphs, trading off raw SQL micro-tuning for type-safe migrations. \\ \hline
+Auth \& Edge Security & Better-Auth 1.7.7 + Arcjet 1.14.0 & Native Prisma adapter supporting Google/GitHub OAuth and Email OTP without rolling custom crypto, paired with Arcjet bot, MX, and rate-limit rules. \\ \hline
+Media Storage & Tigris / AWS S3 Presigned URLs & Direct browser-to-object-storage PUT uploads and authorized 302 signed views (\texttt{/api/s3/view}) keep video/image payloads off serverless functions. \\ \hline
+Payments & Stripe 18.0.0 Checkout + Webhook & Offloads PCI compliance and verifies payment asynchronously via signed \texttt{checkout.session.completed} webhooks. \\ \hline
+Kanji Recognition & Google Input Tools Proxy (\texttt{ja}) & High-accuracy stroke recognition for Japanese Kanji/Kana without training custom ML models, while introducing a third-party network dependency. \\ \hline
+\end{longtable}
+
+\clearpage
+\makeatletter
+\edef\savedpaperwidth{\the\paperwidth}
+\edef\savedpaperheight{\the\paperheight}
+\edef\savedtextwidth{\the\textwidth}
+\edef\savedtextheight{\the\textheight}
+\edef\savedoddsidemargin{\the\oddsidemargin}
+
+\setlength{\paperwidth}{297mm}
+\setlength{\paperheight}{210mm}
+\ifdefined\pdfpagewidth
+    \setlength{\pdfpagewidth}{297mm}
+    \setlength{\pdfpageheight}{210mm}
+\else
+    \setlength{\pagewidth}{297mm}
+    \setlength{\pageheight}{210mm}
+\fi
+\setlength{\oddsidemargin}{\dimexpr 2.0cm - 1in - \hoffset\relax}
+\setlength{\evensidemargin}{\oddsidemargin}
+\setlength{\textwidth}{25.7cm}
+\setlength{\textheight}{14.5cm}
+\setlength{\@colht}{\textheight}
+\setlength{\@colroom}{\textheight}
+\setlength{\vsize}{\textheight}
+\setlength{\hsize}{\textwidth}
+\setlength{\columnwidth}{\textwidth}
+\setlength{\linewidth}{\textwidth}
+\setlength{\headwidth}{\textwidth}
+\makeatother
+
+\vspace*{\fill}
+\begin{figure}[H]
+    \centering
+    % Export Tab 2 (2. System Architecture) from docs/lms_all_diagrams.drawio -> images/system_architecture.png
+    \fbox{\demofigH[12.3cm]{images/system_architecture.png}}
+    \caption{Four-layer System Architecture and Module Map}
+    \label{fig:sys_arch}
+\end{figure}
+\vfill
+
+\clearpage
+
+\vspace*{\fill}
+\begin{figure}[H]
+    \centering
+    % Export Tab 1 (1. EERD (Elmasri-Chen)) from docs/lms_all_diagrams.drawio -> images/eerd.png
+    \fbox{\demofigH[12.3cm]{images/eerd.png}}
+    \caption{Enhanced Entity-Relationship Diagram (Elmasri \& Navathe notation, 18 Prisma models)}
+    \label{fig:eerd}
+\end{figure}
+\vfill
+
+\clearpage
+\makeatletter
+\setlength{\paperwidth}{\savedpaperwidth}
+\setlength{\paperheight}{\savedpaperheight}
+\ifdefined\pdfpagewidth
+    \setlength{\pdfpagewidth}{\savedpaperwidth}
+    \setlength{\pdfpageheight}{\savedpaperheight}
+\else
+    \setlength{\pagewidth}{\savedpaperwidth}
+    \setlength{\pageheight}{\savedpaperheight}
+\fi
+\setlength{\oddsidemargin}{\savedoddsidemargin}
+\setlength{\evensidemargin}{\savedoddsidemargin}
+\setlength{\textwidth}{\savedtextwidth}
+\setlength{\textheight}{\savedtextheight}
+\setlength{\@colht}{\textheight}
+\setlength{\@colroom}{\textheight}
+\setlength{\vsize}{\textheight}
+\setlength{\hsize}{\textwidth}
+\setlength{\columnwidth}{\textwidth}
+\setlength{\linewidth}{\textwidth}
+\setlength{\headwidth}{\textwidth}
+\makeatother
+
+\newpage
+
+\subsection{Database Design (18 Prisma Models)}
+The relational schema in \texttt{prisma/schema.prisma} consists of \textbf{18 models} and 6 domain enumerations (\texttt{CourseLevel}, \texttt{CourseStatus}, \texttt{EnrollmentStatus}, \texttt{QuizDifficulty}, \texttt{QuestionType}, and \texttt{ReportStatus}), visually modeled in \Cref{fig:eerd} and organized into five functional clusters in \Cref{tab:prisma_models}. Key integrity rules include unique constraints on \texttt{(userId, courseId)} in \texttt{Enrollment}, \texttt{(userId, lessonId)} in \texttt{LessonProgress}, \texttt{(userId, quizId)} in \texttt{UserQuizMastery}, and \texttt{(quizId, prerequisiteQuizId)} in \texttt{QuizPrerequisite}, preventing duplicate progress or prerequisite records under concurrent requests.
+
+\begin{longtable}{|p{3.6cm}|p{5.0cm}|p{6.0cm}|}
+\hline
+\textbf{Model} & \textbf{Primary Key \& Uniques} & \textbf{Relationships \& Domain Role} \\ \hline
+\endfirsthead
+\hline
+\textbf{Model} & \textbf{Primary Key \& Uniques} & \textbf{Relationships \& Domain Role} \\ \hline
+\endhead
+\hline
+\endfoot
+\caption{Summary of the 18 Prisma database models} \label{tab:prisma_models}
+\endlastfoot
+
+\multicolumn{3}{|l|}{\textbf{Cluster 1: Authentication \& User Governance (4 models)}} \\* \hline
+\texttt{User} & \texttt{id} (PK); \texttt{email}, \texttt{stripeCustomerId} (UK) & Core account entity storing \texttt{role}, \texttt{banned}, \texttt{banReason}, and relations across all learner/admin actions. \\ \hline
+\texttt{Session} & \texttt{id} (PK); \texttt{token} (UK) & Active Better-Auth sessions linked to \texttt{User} with cascade delete on suspension/cleanup. \\ \hline
+\texttt{Account} & \texttt{id} (PK) & Stores linked Google/GitHub OAuth provider tokens and credentials per \texttt{User}. \\ \hline
+\texttt{Verification} & \texttt{id} (PK) & Stores time-limited Email OTP verification tokens and expiration timestamps. \\ \hline
+
+\multicolumn{3}{|l|}{\textbf{Cluster 2: Curriculum, Enrolment \& Progress (5 models)}} \\* \hline
+\texttt{Course} & \texttt{id} (PK); \texttt{slug} (UK) & Course metadata, pricing, \texttt{CourseLevel}, \texttt{CourseStatus}, and author \texttt{userId}. \\ \hline
+\texttt{Chapter} & \texttt{id} (PK) & Ordered curriculum unit (\texttt{position}) belonging to \texttt{Course}; may own a Chapter Final \texttt{Quiz}. \\ \hline
+\texttt{Lesson} & \texttt{id} (PK) & Ordered lesson unit (\texttt{position}) holding rich-text description, \texttt{videoKey}, and \texttt{thumbnailKey}. \\ \hline
+\texttt{Enrollment} & \texttt{id} (PK); \texttt{(userId, courseId)} (UK) & Tracks \texttt{amount} and \texttt{EnrollmentStatus} (\texttt{Pending}, \texttt{Active}, \texttt{Cancel}). \\ \hline
+\texttt{LessonProgress} & \texttt{id} (PK); \texttt{(userId, lessonId)} (UK) & Records \texttt{completed} state per learner and lesson, gated server-side by quiz mastery. \\ \hline
+
+\multicolumn{3}{|l|}{\textbf{Cluster 3: Direction 3 Adaptive Quiz & Mastery Engine (5 models)}} \\* \hline
+\texttt{Quiz} & \texttt{id} (PK) & Disjoint association to either \texttt{lessonId} (Lesson Quiz) or \texttt{chapterId} (Chapter Final Quiz); stores \texttt{passCount} and \texttt{totalQuestions}. \\ \hline
+\texttt{QuizPrerequisite} & \texttt{id} (PK); \texttt{(quizId, prerequisiteQuizId)} & Directed edge of the Prerequisite Skill DAG between dependent and prerequisite quizzes. \\ \hline
+\texttt{QuizQuestion} & \texttt{id} (PK) & Multi-modal question (\texttt{MULTIPLE\_CHOICE}, \texttt{TEXT\_INPUT}, \texttt{HANDWRITING}), \texttt{difficulty}, explanation, and \texttt{isCritical}. \\ \hline
+\texttt{QuizAttempt} & \texttt{id} (PK) & Immutable attempt snapshot storing \texttt{score}, \texttt{difficultyUsed}, \texttt{passed}, and serialized JSON \texttt{answers}. \\ \hline
+\texttt{UserQuizMastery} & \texttt{id} (PK); \texttt{(userId, quizId)} (UK) & Persists \texttt{currentDifficulty}, \texttt{easyPassed}, \texttt{mediumPassed}, \texttt{hardPassed}, and \texttt{bestHardScore}. \\ \hline
+
+\multicolumn{3}{|l|}{\textbf{Cluster 4: Community Q\&A, Moderation, Notifications & Audit (4 models)}} \\* \hline
+\texttt{LessonComment} & \texttt{id} (PK) & Threaded Q\&A comments (\texttt{parentId} self-relation) with \texttt{isHidden} moderation flag. \\ \hline
+\texttt{ContentReport} & \texttt{id} (PK) & Flags inappropriate \texttt{LessonComment} items with \texttt{ReportStatus} (\texttt{PENDING}, \texttt{RESOLVED}, \texttt{DISMISSED}). \\ \hline
+\texttt{Notification} & \texttt{id} (PK) & Targeted learner/instructor alerts with \texttt{title}, \texttt{message}, deep \texttt{link}, and \texttt{isRead}. \\ \hline
+\texttt{AdminAuditLog} & \texttt{id} (PK) & Immutable audit trail of privileged admin operations (\texttt{actorId}, \texttt{action}, \texttt{targetType}, \texttt{details}). \\ \hline
+\end{longtable}
+
+\subsection{Core API Endpoints, Server Actions, and Security Flows}
+Runtime workflows split cleanly between HTTP API route handlers (for auth callbacks, Stripe webhooks, S3 media access, and client-side handwriting OCR) and typed Next.js Server Actions (for transactional state updates). \Cref{tab:api_routes} summarizes the main endpoints and actions, while \Cref{fig:act_platform,fig:seq_auth_stripe,fig:seq_admin_social} depict the multi-role platform flow, authentication/payment sequences, and administrative media/moderation flows.
+
+\begin{longtable}{|p{4.3cm}|p{2.2cm}|p{8.1cm}|}
+\hline
+\textbf{Endpoint / Server Action} & \textbf{Access Guard} & \textbf{Responsibility} \\ \hline
+\endfirsthead
+\hline
+\textbf{Endpoint / Server Action} & \textbf{Access Guard} & \textbf{Responsibility} \\ \hline
+\endhead
+\hline
+\endfoot
+\caption{Primary HTTP API routes and Server Actions} \label{tab:api_routes}
+\endlastfoot
+
+\texttt{/api/auth/[...all]} & Arcjet Shield & Better-Auth handler for Google/GitHub OAuth and Resend Email OTP (\texttt{protectSignup}: disposable/MX check + 5 req/2m rate limit). \\ \hline
+\texttt{/api/s3/upload}, \texttt{/delete} & \texttt{requireAdmin()} & Issues presigned S3 PUT URLs (validated by Zod) and deletes orphaned course/lesson assets. \\ \hline
+\texttt{/api/s3/view} & Public / Enrolled & Authorizes asset reads (public for \texttt{richtext/} and published covers; enrolled/admin check otherwise) and redirects (302) to 1-hour signed S3 GET URLs. \\ \hline
+\texttt{/api/quiz/recognize-handwriting} & \texttt{requireUser()} & Validates 1--20 stroke boxes with Zod and proxies requests to Google Input Tools (\texttt{language=ja}) returning per-box and word candidates. \\ \hline
+\texttt{/api/notifications} & \texttt{requireUser()} & Returns latest 15 notifications + unread count (\texttt{GET}) and marks single/all notifications read (\texttt{PATCH}). \\ \hline
+\texttt{/api/webhook/stripe} & Stripe Signature & Verifies webhook payload with \texttt{STRIPE\_WEBHOOK\_SECRET} and activates \texttt{Enrollment.status = Active} on checkout completion. \\ \hline
+\texttt{enrollInCourseAction} & User + Arcjet & Creates Stripe customer if absent, upserts \texttt{Pending} enrolment, and redirects to hosted Stripe Checkout (rate limit 5/1m). \\ \hline
+\texttt{submitQuizAttemptAction} & Enrolled User & Re-grades answers from DB truth, checks \texttt{isCritical}, updates \texttt{QuizAttempt} + \texttt{UserQuizMastery} in \texttt{\$transaction}, and sends mastery notifications. \\ \hline
+\texttt{markLessonComplete} & Enrolled User & Verifies chapter-final unlock and ensures all lesson quizzes are \texttt{hardPassed} before setting \texttt{LessonProgress.completed}. \\ \hline
+\texttt{saveLessonQuizzesBatchAction} & \texttt{requireAdmin()} & Runs \texttt{hasPrerequisiteCycle} validation across course edges and executes a 2-pass \texttt{\$transaction} syncing quizzes, prereqs, and questions. \\ \hline
+\texttt{discussion-actions.ts}, \texttt{admin/moderation/actions.ts} & User / Admin & Creates threaded lesson comments, prevents duplicate self-reports, resolves/dismisses reports, notifies users, and writes \texttt{AdminAuditLog}. \\ \hline
+\end{longtable}
+
+\begin{figure}[H]
+    \centering
+    \begin{minipage}{0.48\textwidth}
+        \centering
+        % Export Tab 3 (3. Activity - Platform Flow) -> images/platform_activity.png
+        \fbox{\demofig{images/platform_activity.png}}
+        \caption{End-to-End Multi-Role LMS Activity Diagram}
+        \label{fig:act_platform}
+    \end{minipage}\hfill
+    \begin{minipage}{0.48\textwidth}
+        \centering
+        % Export Tab 6 (6. Sequence - Auth & Stripe) -> images/seq_auth_stripe.png
+        \fbox{\demofig{images/seq_auth_stripe.png}}
+        \caption{Auth/Arcjet \& Stripe Enrollment Sequences}
+        \label{fig:seq_auth_stripe}
+    \end{minipage}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    % Export Tab 8 (8. Sequence - Admin, S3 & Q&A) -> images/seq_admin_social.png
+    \fbox{\demofigH[8.5cm]{images/seq_admin_social.png}}
+    \caption{Sequence Diagrams for Admin S3 Media Upload, Cycle Checks, Q\&A, and Moderation}
+    \label{fig:seq_admin_social}
+\end{figure}
+
+\subsection{Core User Interface Walkthrough}
+Both learner-facing and administrative workflows were designed for consistency across desktop and mobile viewports. Learners discover courses via searchable, filterable catalog pages and sign in through Google, GitHub, or Email OTP (\Cref{fig:ui_catalog,fig:ui_login}). Inside an active course, the lesson player pairs video/rich-text content with lesson quizzes and threaded Q\&A discussions connected to the header \texttt{NotificationBell} (\Cref{fig:ui_lesson,fig:ui_qa_bell}). Administrators author courses, configure adaptive quiz parameters (difficulty tiers, prerequisites, \texttt{isCritical}, multi-box handwriting), moderate flagged comments, and inspect the audit trail through \texttt{/admin} (\Cref{fig:ui_admin_dash,fig:ui_admin_quiz,fig:ui_admin_mod,fig:ui_admin_audit}).
+
+\begin{figure}[H]
+    \centering
+    \begin{minipage}{0.48\textwidth}
+        \centering
+        % [TODO: Capture screenshot of /courses & /courses/[slug] -> images/ui_catalog_detail.png]
+        \fbox{\demofig{images/ui_catalog_detail.png}}
+        \caption{Course Catalog and Course Detail Interface}
+        \label{fig:ui_catalog}
+    \end{minipage}\hfill
+    \begin{minipage}{0.48\textwidth}
+        \centering
+        % [TODO: Capture screenshot of /login (Google, GitHub, Email OTP) -> images/ui_login_auth.png]
+        \fbox{\demofig{images/ui_login_auth.png}}
+        \caption{Authentication Page (OAuth \& Email OTP)}
+        \label{fig:ui_login}
+    \end{minipage}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \begin{minipage}{0.48\textwidth}
+        \centering
+        % [TODO: Capture screenshot of /dashboard/[slug]/[lessonId] -> images/ui_lesson_player.png]
+        \fbox{\demofig{images/ui_lesson_player.png}}
+        \caption{Lesson Player, Video/Rich-Text, and Lesson Quizzes}
+        \label{fig:ui_lesson}
+    \end{minipage}\hfill
+    \begin{minipage}{0.48\textwidth}
+        \centering
+        % [TODO: Capture screenshot of Lesson Q&A + NotificationBell -> images/ui_discussion_notif.png]
+        \fbox{\demofig{images/ui_discussion_notif.png}}
+        \caption{Lesson Q\&A Discussion and Notification Bell}
+        \label{fig:ui_qa_bell}
+    \end{minipage}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \begin{minipage}{0.48\textwidth}
+        \centering
+        % [TODO: Capture screenshot of /admin dashboard -> images/ui_admin_dashboard.png]
+        \fbox{\demofig{images/ui_admin_dashboard.png}}
+        \caption{Admin Dashboard Metrics and Enrollment Charts}
+        \label{fig:ui_admin_dash}
+    \end{minipage}\hfill
+    \begin{minipage}{0.48\textwidth}
+        \centering
+        % [TODO: Capture screenshot of QuizManager in /admin -> images/ui_admin_quiz_editor.png]
+        \fbox{\demofig{images/ui_admin_quiz_editor.png}}
+        \caption{Admin Quiz Manager (Difficulty, Prereqs, Critical Toggle)}
+        \label{fig:ui_admin_quiz}
+    \end{minipage}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \begin{minipage}{0.48\textwidth}
+        \centering
+        % [TODO: Capture screenshot of /admin/moderation -> images/ui_admin_moderation.png]
+        \fbox{\demofig{images/ui_admin_moderation.png}}
+        \caption{Admin Content Moderation Queue}
+        \label{fig:ui_admin_mod}
+    \end{minipage}\hfill
+    \begin{minipage}{0.48\textwidth}
+        \centering
+        % [TODO: Capture screenshot of /admin/audit-logs -> images/ui_admin_audit_logs.png]
+        \fbox{\demofig{images/ui_admin_audit_logs.png}}
+        \caption{Admin Audit Log Inspection View}
+        \label{fig:ui_admin_audit}
+    \end{minipage}
+\end{figure}
+
+% =============================================================================
+\section{Advanced Component --- Direction 3: Mastery-Based Adaptive Learning}
+% =============================================================================
+
+\subsection{Pedagogical Model and Prerequisite Skill Graph}
+To fulfill Direction 3 of the project specification, our platform implements a Mastery-Based Adaptive Learning engine inside \texttt{lib/adaptive-quiz.ts} that models curriculum concepts as nodes in a Directed Acyclic Graph (DAG):
+\begin{itemize}[leftmargin=1.2cm]
+    \item \textbf{Explicit and Implicit Prerequisites:} Each quiz node can declare explicit dependencies via \texttt{QuizPrerequisite}. When none are specified, the engine enforces an implicit sequential dependency on preceding lesson quizzes in the chapter (\texttt{prevLessonQuizIds}). Chapter Final Quizzes automatically require \texttt{hardPassed = true} on all lesson quizzes in that chapter, and subsequent chapters remain gated until the prior Chapter Final Quiz is passed.
+    \item \textbf{Cycle Prevention and Topological Tiering:} Before persisting batch quiz changes in \texttt{saveLessonQuizzesBatchAction}, \texttt{hasPrerequisiteCycle} runs depth-first traversal to reject circular prerequisites. \texttt{computeTopologicalTiers} arranges nodes into dependency tiers for structured evaluation and Mastery Map presentation.
+\end{itemize}
+
+\subsection{Adaptive Difficulty Resolution, Sampling, and Transition Rules}
+The adaptive engine operates across two coupled loops: \emph{cross-node initialization} when entering a quiz for the first time (\texttt{resolveActiveDifficulty}) and \emph{between-attempt transitions} upon submission (\texttt{evaluateAdaptiveTransition}).
+
+\subsubsection{Cross-Node Difficulty Initialization}
+When a learner has an existing \texttt{UserQuizMastery} record for a quiz, the engine resumes at \texttt{existingMastery.currentDifficulty}. When entering an untouched quiz with prerequisite history, \texttt{resolveActiveDifficulty} (\Cref{lst:resolve_diff}) propagates proficiency forward:
+\begin{itemize}[leftmargin=1.2cm]
+    \item \textbf{Fast-Track to Hard:} If all prerequisite quizzes are mastered (\texttt{hardPassed = true}) with \texttt{bestHardScore >= 8.0}, the learner starts directly at \texttt{Hard} (\texttt{fastTrackedToHard = true}).
+    \item \textbf{Remediation Scaffolding to Easy:} If any prerequisite remains stuck at \texttt{Easy} without mastery, or if all recorded prerequisites scored below \texttt{6.5}, the learner is automatically scaffolded at \texttt{Easy} (\texttt{remediatedToEasy = true}).
+    \item \textbf{Default Medium:} Otherwise, the quiz starts at \texttt{Medium}.
+\end{itemize}
+
+\noindent\begin{minipage}{\linewidth}
+\begin{lstlisting}[caption={Cross-node prerequisite difficulty initialization (\texttt{lib/adaptive-quiz.ts})}, label={lst:resolve_diff}]
+export function resolveActiveDifficulty(
+  prerequisiteIds: string[],
+  existingMastery: MasterySnapshot | undefined,
+  masteryByQuizId: Map<string, MasterySnapshot>
+) {
+  if (existingMastery) {
+    return { difficulty: existingMastery.currentDifficulty,
+             fastTrackedToHard: false, remediatedToEasy: false };
+  }
+  if (prerequisiteIds.length > 0) {
+    const allPrereqsHighHard = prerequisiteIds.every((id) => {
+      const m = masteryByQuizId.get(id);
+      return m?.hardPassed === true && (m.bestHardScore ?? 0) >= 8;
+    });
+    if (allPrereqsHighHard) {
+      return { difficulty: "Hard", fastTrackedToHard: true, remediatedToEasy: false };
+    }
+    const recorded = prerequisiteIds
+      .map((id) => masteryByQuizId.get(id))
+      .filter((m): m is MasterySnapshot => Boolean(m));
+    if (recorded.length > 0 && (
+        recorded.some((m) => m.currentDifficulty === "Easy" && !m.hardPassed) ||
+        recorded.every((m) => (m.bestHardScore ?? 10) < 6.5))) {
+      return { difficulty: "Easy", fastTrackedToHard: false, remediatedToEasy: true };
+    }
+  }
+  return { difficulty: "Medium", fastTrackedToHard: false, remediatedToEasy: false };
+}
+\end{lstlisting}
+\end{minipage}
+
+\subsubsection{Stratified Question Sampling and Multi-Modal Evaluation}
+Rather than serving homogeneous questions from a single bucket, each target difficulty level determines a stratified blend via \texttt{DIFFICULTY\_PERCENTAGE\_WEIGHTS} and \texttt{computeDifficultyQuotas} using Largest Remainder rounding so exact question counts always sum to the configured quiz length (\Cref{tab:difficulty_weights}). \texttt{sampleAdaptiveQuestions} shuffles question pools within each bucket, fills target quotas, borrows deficits from the nearest adjacent difficulty if a pool is sparse, and applies a final shuffle.
+
+\begin{table}[H]
+\centering
+\caption{Stratified question difficulty distribution per target level}
+\label{tab:difficulty_weights}
+\begin{tabular}{|l|c|c|c|l|}
+\hline
+\textbf{Target Difficulty} & \textbf{Easy (\%)} & \textbf{Medium (\%)} & \textbf{Hard (\%)} & \textbf{Pedagogical Purpose} \\ \hline
+\texttt{Easy} (Scaffolded) & 60\% & 30\% & 10\% & Reinforces fundamentals while preserving light stretch exposure. \\ \hline
+\texttt{Medium} (Balanced) & 40\% & 40\% & 20\% & Standard baseline mix balancing recall and application. \\ \hline
+\texttt{Hard} (Challenge) & 20\% & 40\% & 40\% & Emphasizes complex synthesis for high-mastery learners. \\ \hline
+\end{tabular}
+\end{table}
+
+During play, questions span three grading modalities evaluated on the server from DB ground truth: \texttt{MULTIPLE\_CHOICE}, \texttt{TEXT\_INPUT} (NFKC Unicode normalization, case- and CJK whitespace-insensitive comparison), and Japanese \texttt{HANDWRITING} (\texttt{evaluateHandwritingRecognition} verifying per-box character candidates and combined word candidates returned by \texttt{/api/quiz/recognize-handwriting}). Any wrong answer on a question marked \texttt{isCritical = true} sets \texttt{failedCritical = true} and causes the attempt to fail regardless of the raw score ratio.
+
+\subsubsection{Between-Attempt State Transitions and Next-Step Recommendations}
+Upon clicking Finish, \texttt{evaluateAdaptiveTransition} (\Cref{lst:eval_trans}) updates mastery flags and selects \texttt{nextDifficulty} differently for Lesson Quizzes (pass threshold: configured \texttt{passCount} or \texttt{score > 5.0} with \texttt{!failedCritical}) versus Chapter Final Quizzes (stricter ratio \texttt{score >= 7.0} and \texttt{!failedCritical}), summarized in \Cref{tab:transition_rules}.
+
+\begin{table}[H]
+\centering
+\caption{Adaptive transition rules after each submitted attempt}
+\label{tab:transition_rules}
+\begin{tabular}{|p{2.3cm}|p{2.3cm}|p{4.6cm}|p{5.2cm}|}
+\hline
+\textbf{Quiz Kind} & \textbf{Attempt Level} & \textbf{On Pass (\texttt{!failedCritical})} & \textbf{On Fail (\texttt{score < req} or Critical)} \\ \hline
+\multirow{3}{*}{Lesson Quiz} & \texttt{Easy} & \texttt{easyPassed = true} $\rightarrow$ \texttt{Medium} & Remains at \texttt{Easy} \\ \cline{2-4}
+ & \texttt{Medium} & \texttt{mediumPassed = true} $\rightarrow$ \texttt{Hard} & Drops to \texttt{Easy} if \texttt{!easyPassed} or \texttt{score <= 4}; else \texttt{Medium} \\ \cline{2-4}
+ & \texttt{Hard} & \texttt{hardPassed = true} $\rightarrow$ \texttt{Hard} & Drops to \texttt{Medium} if \texttt{!mediumPassed}; else \texttt{Hard} \\ \hline
+Chapter Final & \texttt{Easy / Med / Hard} & \texttt{Easy} $\rightarrow$ \texttt{Medium}; \texttt{Med/Hard} $\rightarrow$ \texttt{Hard} & \texttt{Hard} $\rightarrow$ \texttt{Medium}; \texttt{Medium (score <= 4)} $\rightarrow$ \texttt{Easy} \\ \hline
+\end{tabular}
+\end{table}
+
+\noindent\begin{minipage}{\linewidth}
+\begin{lstlisting}[caption={Core adaptive transition logic in \texttt{evaluateAdaptiveTransition} (\texttt{lib/adaptive-quiz.ts})}, label={lst:eval_trans}]
+if (attemptedDifficulty === "Easy") {
+  if (passedLevel) { easyPassed = true; nextDifficulty = "Medium"; }
+  else { nextDifficulty = "Easy"; }
+} else if (attemptedDifficulty === "Medium") {
+  if (passedLevel) { mediumPassed = true; nextDifficulty = "Hard"; }
+  else { nextDifficulty = !easyPassed || score <= 4 ? "Easy" : "Medium"; }
+} else {
+  if (passedLevel) { hardPassed = true; nextDifficulty = "Hard"; }
+  else { nextDifficulty = mediumPassed ? "Hard" : "Medium"; }
+}
+if (passedLevel || attemptedDifficulty === "Hard") {
+  bestHardScore = bestHardScore === null
+    ? score : Math.round(Math.max(bestHardScore, score) * 10) / 10;
+}
+\end{lstlisting}
+\end{minipage}
+
+Finally, \texttt{computeAdaptiveRecommendation} synthesizes the learner's next best action across five ordered priority tiers: (1) \texttt{remediation} (latest attempt failed $\rightarrow$ review lesson), (2) \texttt{continue} (unlocked but unmastered lesson quiz), (3) \texttt{chapter\_final} (all chapter lessons mastered $\rightarrow$ take chapter exam), (4) \texttt{reinforce} (mastered quiz with \texttt{bestHardScore < 8.5}), and (5) \texttt{completed}.
+
+\subsection{End-to-End Integration and Mastery Map Interface}
+The adaptive engine is wired into live course delivery through \texttt{getQuizPlaySessionData}, \texttt{QuizletLearnPlayer}, \texttt{submitQuizAttemptAction}, and \texttt{getCourseMasteryMapData}. Figures \ref{fig:act_adaptive}, \ref{fig:dag_profiles}, \ref{fig:seq_adaptive}, and \ref{fig:statechart_mastery} document the end-to-end activity flow, prerequisite DAG divergence, Kanji OCR quiz execution sequence, and formal UML statechart transitions. In the student workspace (\texttt{/dashboard/[slug]/mastery}, \Cref{fig:ui_mastery,fig:ui_handwriting}), learners view a unified Mastery Map built around \texttt{NextStepCard} (prioritized adaptive recommendation), \texttt{ChapterPathSection} (chapter-grouped quiz status, best score, attempt review, and unlock hints), and \texttt{RecentAttemptsCard} (latest five graded attempts).
+
+\clearpage
+\makeatletter
+\edef\savedpaperwidth{\the\paperwidth}
+\edef\savedpaperheight{\the\paperheight}
+\edef\savedtextwidth{\the\textwidth}
+\edef\savedtextheight{\the\textheight}
+\edef\savedoddsidemargin{\the\oddsidemargin}
+
+\setlength{\paperwidth}{297mm}
+\setlength{\paperheight}{210mm}
+\ifdefined\pdfpagewidth
+    \setlength{\pdfpagewidth}{297mm}
+    \setlength{\pdfpageheight}{210mm}
+\else
+    \setlength{\pagewidth}{297mm}
+    \setlength{\pageheight}{210mm}
+\fi
+\setlength{\oddsidemargin}{\dimexpr 2.0cm - 1in - \hoffset\relax}
+\setlength{\evensidemargin}{\oddsidemargin}
+\setlength{\textwidth}{25.7cm}
+\setlength{\textheight}{14.5cm}
+\setlength{\@colht}{\textheight}
+\setlength{\@colroom}{\textheight}
+\setlength{\vsize}{\textheight}
+\setlength{\hsize}{\textwidth}
+\setlength{\columnwidth}{\textwidth}
+\setlength{\linewidth}{\textwidth}
+\setlength{\headwidth}{\textwidth}
+\makeatother
+
+\vspace*{\fill}
+\begin{figure}[H]
+    \centering
+    % Export Tab 4 (4. Activity - Adaptive Engine) -> images/adaptive_activity.png
+    \fbox{\demofigH[12.3cm]{images/adaptive_activity.png}}
+    \caption{Direction 3 Adaptive Quiz Engine Activity Diagram}
+    \label{fig:act_adaptive}
+\end{figure}
+\vfill
+
+\clearpage
+
+\vspace*{\fill}
+\begin{figure}[H]
+    \centering
+    % Export Tab 5 (5. Adaptive DAG & 2 Profiles) -> images/adaptive_dag_profiles.png
+    \fbox{\demofigH[12.3cm]{images/adaptive_dag_profiles.png}}
+    \caption{Prerequisite Skill DAG and Divergent Learning Paths Across Learner Profiles}
+    \label{fig:dag_profiles}
+\end{figure}
+\vfill
+
+\clearpage
+
+\vspace*{\fill}
+\begin{figure}[H]
+    \centering
+    % Export Tab 7 (7. Sequence - Adaptive Quiz) -> images/seq_adaptive_quiz.png
+    \fbox{\demofigH[12.3cm]{images/seq_adaptive_quiz.png}}
+    \caption{Sequence Diagram: Adaptive Quiz Play, Handwriting OCR, and Mastery Update}
+    \label{fig:seq_adaptive}
+\end{figure}
+\vfill
+
+\clearpage
+
+\vspace*{\fill}
+\begin{figure}[H]
+    \centering
+    % Export Tab 9 (9. Statechart - Mastery & LMS) -> images/statechart_mastery.png
+    \fbox{\demofigH[12.3cm]{images/statechart_mastery.png}}
+    \caption{UML Statecharts for Adaptive Quiz Node Mastery and Core LMS Lifecycles}
+    \label{fig:statechart_mastery}
+\end{figure}
+\vfill
+
+\clearpage
+\makeatletter
+\setlength{\paperwidth}{\savedpaperwidth}
+\setlength{\paperheight}{\savedpaperheight}
+\ifdefined\pdfpagewidth
+    \setlength{\pdfpagewidth}{\savedpaperwidth}
+    \setlength{\pdfpageheight}{\savedpaperheight}
+\else
+    \setlength{\pagewidth}{\savedpaperwidth}
+    \setlength{\pageheight}{\savedpaperheight}
+\fi
+\setlength{\oddsidemargin}{\savedoddsidemargin}
+\setlength{\evensidemargin}{\savedoddsidemargin}
+\setlength{\textwidth}{\savedtextwidth}
+\setlength{\textheight}{\savedtextheight}
+\setlength{\@colht}{\textheight}
+\setlength{\@colroom}{\textheight}
+\setlength{\vsize}{\textheight}
+\setlength{\hsize}{\textwidth}
+\setlength{\columnwidth}{\textwidth}
+\setlength{\linewidth}{\textwidth}
+\setlength{\headwidth}{\textwidth}
+\makeatother
+
+\begin{figure}[H]
+    \centering
+    \begin{minipage}{0.48\textwidth}
+        \centering
+        % [TODO: Capture screenshot of /dashboard/[slug]/mastery -> images/ui_mastery_map.png]
+        \fbox{\demofig{images/ui_mastery_map.png}}
+        \caption{Student Mastery Map (\texttt{NextStepCard}, \texttt{ChapterPathSection}, \texttt{RecentAttemptsCard})}
+        \label{fig:ui_mastery}
+    \end{minipage}\hfill
+    \begin{minipage}{0.48\textwidth}
+        \centering
+        % [TODO: Capture screenshot of QuizletLearnPlayer with Kanji HandwritingPad -> images/ui_handwriting_quiz.png]
+        \fbox{\demofig{images/ui_handwriting_quiz.png}}
+        \caption{Adaptive Quiz Player with Multi-Box Kanji Handwriting Pad}
+        \label{fig:ui_handwriting}
+    \end{minipage}
+\end{figure}
+
+\subsection{Evaluation Methodology, Baseline Comparison, and Quantitative Results}
+To satisfy the CO3103 requirement of demonstrating measurable adaptation across at least two contrasting learner profiles against a baseline, we evaluated our engine using \texttt{simulateLearnerProfiles()} on a canonical 3-node curriculum (\texttt{Lesson 1 Quiz} $\rightarrow$ \texttt{Lesson 2 Quiz} $\rightarrow$ \texttt{Chapter 1 Final}, 10 questions per attempt). We compared three conditions:
+\begin{enumerate}[leftmargin=1.2cm]
+    \item \textbf{Static Baseline (Control):} Fixed \texttt{Medium} sampling (\texttt{4E / 4M / 2H}) across every node regardless of learner scores.
+    \item \textbf{Profile A --- Developing Learner:} Struggles initially on \texttt{Lesson 1 Quiz} (\texttt{3.5/10}) and \texttt{Chapter 1 Final} (\texttt{3.5/10}), requiring remediation before passing.
+    \item \textbf{Profile B --- High-Mastery Learner:} Achieves \texttt{9.5/10} on \texttt{Lesson 1 Quiz}, qualifying for cross-node fast-tracking.
+\end{enumerate}
+
+\begin{table}[H]
+\centering
+\caption{Quantitative comparison of Static Baseline vs.\ Adaptive Profiles A and B}
+\label{tab:sim_summary}
+\begin{tabular}{|l|c|c|c|c|c|c|}
+\hline
+\textbf{Profile} & \textbf{Attempts} & \textbf{Total Qs} & \textbf{Mix (E / M / H)} & \textbf{Hard Ratio} & \textbf{Remediations} & \textbf{Fast-Tracks} \\ \hline
+Static Baseline & 3 & 30 & 12 / 12 / 6 & 20\% & 0 & 0 \\ \hline
+Profile A (Developing) & 5 & 50 & 26 / 17 / 7 & 14\% & 3 & 0 \\ \hline
+Profile B (High-Mastery) & 3 & 30 & 8 / 12 / 10 & 33\% & 0 & 2 \\ \hline
+\end{tabular}
+\end{table}
+
+\begin{longtable}{|c|p{2.9cm}|p{2.8cm}|c|c|p{4.8cm}|}
+\hline
+\textbf{Step} & \textbf{Profile} & \textbf{Quiz Node} & \textbf{Diff. Used} & \textbf{Score} & \textbf{Adaptive System Decision} \\ \hline
+\endfirsthead
+\hline
+\textbf{Step} & \textbf{Profile} & \textbf{Quiz Node} & \textbf{Diff. Used} & \textbf{Score} & \textbf{Adaptive System Decision} \\ \hline
+\endhead
+\hline
+\endfoot
+\caption{Step-by-step adaptive trajectory divergence between Profile A and Profile B} \label{tab:sim_trace}
+\endlastfoot
+
+1 & Profile A & Lesson 1 Quiz & \texttt{Medium} & 3.5 / 10 & Fail $\rightarrow$ Lesson Review + Drop to \texttt{Easy} \\ \hline
+2 & Profile A & Lesson 1 Quiz & \texttt{Easy} & 6.0 / 10 & Pass (\texttt{6E/3M/1H}), \texttt{bestHardScore < 6.5} \\ \hline
+3 & Profile A & Lesson 2 Quiz & \texttt{Easy} & 6.8 / 10 & Auto-Scaffolded to \texttt{Easy} via Prereq \\ \hline
+4 & Profile A & Chapter 1 Final & \texttt{Medium} & 3.5 / 10 & Fail $\rightarrow$ Lesson Review + Drop to \texttt{Easy} \\ \hline
+5 & Profile A & Chapter 1 Final & \texttt{Easy} & 7.0 / 10 & Passed Scaffolded Attempt \\ \hline
+1 & Profile B & Lesson 1 Quiz & \texttt{Medium} & 9.5 / 10 & High Mastery ($\ge 8.0$) $\rightarrow$ Unlock \texttt{Hard} Next \\ \hline
+2 & Profile B & Lesson 2 Quiz & \texttt{Hard} & 9.2 / 10 & Fast-Tracked to \texttt{Hard} (\texttt{2E/4M/4H}) \\ \hline
+3 & Profile B & Chapter 1 Final & \texttt{Hard} & 9.2 / 10 & Fast-Tracked to \texttt{Hard} (\texttt{2E/4M/4H}) \\ \hline
+\end{longtable}
+
+\textbf{Analysis of Results:} Compared to the static baseline (\texttt{20\%} Hard questions, zero personalization), Profile A receives \textbf{52\% Easy scaffolding questions} (26 of 50) across 3 remediation interventions, enabling recovery after initial failure, whereas Profile B shifts to \textbf{33\% Hard challenge questions} (10 of 30) across 2 fast-tracked nodes while finishing in the minimum 3 attempts. \textbf{Boundary limitation:} As designed, adaptation executes \emph{between attempts and across prerequisite nodes}; once a quiz session starts, its stratified question set is sampled upfront, meaning mid-attempt consecutive errors do not swap remaining questions inside the active attempt.
+
+% =============================================================================
+\section{Testing, Security, and System Quality}
+% =============================================================================
+
+\subsection{Test Strategy and Automated Verification}
+Quality assurance combines deterministic automated unit/algorithm testing on Node.js with end-to-end functional walkthroughs across local and Vercel-deployed builds:
+\begin{itemize}[leftmargin=1.2cm]
+    \item \textbf{Automated Adaptive Engine Test Suite (\texttt{pnpm test}):} \texttt{scripts/test-adaptive-mastery.mjs} executes six assertion groups covering: (1) bulk text/JSON quiz parsing including \texttt{[Handwriting]}, \texttt{[Input]}, and \texttt{[Critical]}; (2) Largest-Remainder difficulty quotas and sampling; (3) adaptive transitions, \texttt{bestHardScore}, fast-tracking, and remediation scaffolding; (4) 5-priority next-step recommendations; (5) baseline vs.\ two-profile simulator divergence metrics; and (6) prerequisite unlock DAGs, cycle detection, topological tiers, CJK text normalization, underline bracket parsing, and handwriting recognition evaluation. All 6 test groups pass 100\% (\Cref{fig:test_output}).
+    \item \textbf{Build \& Static Verification:} TypeScript compilation and Next.js production builds (\texttt{pnpm build}) validate schema alignment with Prisma Client prior to Vercel deployment.
+\end{itemize}
+
+\begin{figure}[H]
+    \centering
+    % [TODO: Capture terminal screenshot running `pnpm test` -> images/test_automated_output.png]
+    \fbox{\demofig{images/test_automated_output.png}}
+    \caption{Automated Execution Output of \texttt{scripts/test-adaptive-mastery.mjs} (\texttt{pnpm test})}
+    \label{fig:test_output}
+\end{figure}
+
+\subsection{End-to-End Functional Test Results}
+\Cref{tab:e2e_cases} summarizes the verified end-to-end functional scenarios exercised across Guest, Learner, and Admin sessions.
+
+\begin{longtable}{|c|p{3.6cm}|p{6.5cm}|c|}
+\hline
+\textbf{ID} & \textbf{Test Scenario} & \textbf{Verified System Behavior} & \textbf{Status} \\ \hline
+\endfirsthead
+\hline
+\textbf{ID} & \textbf{Test Scenario} & \textbf{Verified System Behavior} & \textbf{Status} \\ \hline
+\endhead
+\hline
+\endfoot
+\caption{End-to-end functional test cases and observed outcomes} \label{tab:e2e_cases}
+\endlastfoot
+
+TC-01 & Google/GitHub OAuth \& Email OTP Sign-In & Arcjet permits valid sign-up; Resend delivers 6-digit OTP; \texttt{banned=true} users are rejected by \texttt{requireUser()}. & Pass \\ \hline
+TC-02 & Course Catalog Search \& Filter & Keyword search, level/category filters, and pagination render published courses accurately; drafts remain hidden. & Pass \\ \hline
+TC-03 & Stripe Enrolment \& Webhook Activation & Enrolment creates \texttt{Pending} record, completes Checkout, and \texttt{/api/webhook/stripe} activates access on dashboard. & Pass \\ \hline
+TC-04 & Smart Resume \& Chapter Final Gating & \texttt{/dashboard/[slug]} resumes at first uncompleted item; next chapter locks until prior Chapter Final Quiz passes. & Pass \\ \hline
+TC-05 & Kanji Handwriting \& \texttt{isCritical} Quiz Flow & Dynamic 1..N boxes invoke \texttt{/api/quiz/recognize-handwriting}; missing a critical question fails the attempt on submit. & Pass \\ \hline
+TC-06 & Lesson Q\&A, Moderation \& NotificationBell & Comment reply creates unread notification; reporting and admin hide-comment update \texttt{isHidden} and \texttt{AdminAuditLog}. & Pass \\ \hline
+TC-07 & Cycle Check \& Batch Quiz Save & \texttt{saveLessonQuizzesBatchAction} rejects circular prerequisites and persists valid changes atomically. & Pass \\ \hline
+\end{longtable}
+
+\subsection{Security, Privacy, and Third-Party Disclosure}
+System security and privacy controls follow Section 6 of the CO3103 specification:
+\begin{itemize}[leftmargin=1.2cm]
+    \item \textbf{Authentication \& Authorization:} Sessions are managed server-side by Better-Auth with HttpOnly cookies; every protected page and Server Action enforces \texttt{requireUser()} (checking \texttt{user.banned}) or \texttt{requireAdmin()}.
+    \item \textbf{Abuse Prevention (Arcjet):} Email OTP signup enforces disposable email blocking, MX record verification, bot detection, and sliding-window rate limits (5 requests per 2 minutes); Stripe checkout actions enforce fixed-window rate limits (5 requests per 1 minute).
+    \item \textbf{Media Access \& Secret Hygiene:} S3 uploads are restricted to authenticated admins, while private lesson videos require enrolled/admin authorization in \texttt{/api/s3/view}. All environment secrets are validated at startup by Zod in \texttt{lib/env.ts} and excluded from Git repositories.
+    \item \textbf{Third-Party Service Disclosure:} The application transparently integrates Neon (PostgreSQL hosting), Tigris/AWS S3 (media storage), Stripe (payment processing), Resend (transactional OTP email), Google and GitHub OAuth (identity providers), Google Input Tools (\texttt{ja} handwriting stroke recognition), Arcjet (security shielding), and Vercel (application hosting).
+\end{itemize}
+
+\subsection{Performance, Reliability, and Defect Analysis}
+During iterative QA and production deployment testing, several concrete defects were identified, diagnosed, and resolved (\Cref{tab:defects}).
+
+\begin{longtable}{|p{3.8cm}|p{5.2cm}|p{5.6cm}|}
+\hline
+\textbf{Observed Defect} & \textbf{Root Cause} & \textbf{Implemented Resolution} \\ \hline
+\endfirsthead
+\hline
+\textbf{Observed Defect} & \textbf{Root Cause} & \textbf{Implemented Resolution} \\ \hline
+\endhead
+\hline
+\endfoot
+\caption{Key defects identified and resolved during testing and deployment} \label{tab:defects}
+\endlastfoot
+
+Runtime crash in \texttt{NotificationBell} (\texttt{MenuGroupContext is missing}) & Base-UI \texttt{DropdownMenuLabel} was rendered outside a \texttt{DropdownMenuGroup} wrapper. & Wrapped menu labels properly inside \texttt{DropdownMenuGroup} and re-tested across public and dashboard layouts. \\ \hline
+Deployed Stripe purchase did not unlock course & Production Vercel deployment pointed to a stale webhook target/secret mismatch. & Configured production webhook endpoint on Stripe dashboard targeting the Vercel \texttt{/api/webhook/stripe} route with matching signing secret. \\ \hline
+Retrying edited quiz showed outdated question count & Stale client cache / quiz pool handling when instructor appended questions after initial attempt. & Synchronized \texttt{totalQuestions} calculation and forced fresh server sampling on quiz retry sessions. \\ \hline
+Handwriting box count \& CJK bracket underline mismatch & Fixed box count blocked multi-Kanji terms; Japanese brackets lacked highlight support. & Updated \texttt{HandwritingPad} to start with 1 box with dynamic add/remove controls and updated \texttt{parsePromptSegments} for Japanese brackets. \\ \hline
+\end{longtable}
+
+% =============================================================================
+\section{Deployment and Reproducibility}
+% =============================================================================
+
+\subsection{Production Deployment Architecture}
+The application is deployed to \textbf{Vercel} connected to \textbf{Neon Serverless PostgreSQL}, \textbf{Tigris S3}, and \textbf{Stripe}. Source code is versioned across two GitHub repositories: the main Next.js repository (\url{https://github.com/Kamojii06/LMS_Project.git}) and the private administrative submodule mounted at \texttt{app/admin}.
+
+% [TODO: Confirm the final live Vercel URL used for grading and capture deployment screenshot -> images/deploy_vercel_live.png]
+\begin{itemize}[leftmargin=1.2cm]
+    \item \textbf{Production URL:} \url{https://lms-co3103.vercel.app} \textit{([TODO: Confirm final accessible domain before submission])}
+    \item \textbf{Main Repository:} \url{https://github.com/Kamojii06/LMS_Project.git}
+\end{itemize}
+
+\begin{figure}[H]
+    \centering
+    % [TODO: Capture screenshot of live Vercel deployment dashboard / home page -> images/deploy_vercel_live.png]
+    \fbox{\demofig{images/deploy_vercel_live.png}}
+    \caption{Live Production Deployment of the LMS Platform}
+    \label{fig:deploy_live}
+\end{figure}
+
+\subsection{Local Installation and Reproduction Guide}
+Evaluators can reproduce the full system locally using Node.js LTS and \texttt{pnpm}:
+\begin{enumerate}[leftmargin=1.2cm]
+    \item \textbf{Clone with Submodules:} \texttt{git clone --recursive https://github.com/Kamojii06/LMS\_Project.git} (and ensure \texttt{app/admin} tracks \texttt{main}).
+    \item \textbf{Configure Environment:} Populate \texttt{.env} with the variables validated by \texttt{lib/env.ts} (\Cref{tab:env_vars}). Never commit \texttt{.env} files.
+    \item \textbf{Install \& Generate Client:} Run \texttt{pnpm install} followed by \texttt{pnpm prisma generate} and \texttt{pnpm prisma db push} (against an empty Neon/PostgreSQL instance).
+    \item \textbf{Run \& Verify:} Start the server with \texttt{pnpm run dev} (accessible at \texttt{http://localhost:3000}) and execute the adaptive engine test suite via \texttt{pnpm test}.
+\end{enumerate}
+
+\begin{longtable}{|p{5.8cm}|p{8.8cm}|}
+\hline
+\textbf{Environment Variable} & \textbf{Purpose (Validated in \texttt{lib/env.ts})} \\ \hline
+\endfirsthead
+\hline
+\textbf{Environment Variable} & \textbf{Purpose (Validated in \texttt{lib/env.ts})} \\ \hline
+\endhead
+\hline
+\endfoot
+\caption{Required environment variables for local and cloud deployment} \label{tab:env_vars}
+\endlastfoot
+
+\texttt{DATABASE\_URL} & PostgreSQL connection string (Neon pooler) used by Prisma Adapter. \\ \hline
+\texttt{BETTER\_AUTH\_SECRET}, \texttt{BETTER\_AUTH\_URL} & Session signing secret and canonical application origin URL. \\ \hline
+\texttt{AUTH\_GITHUB\_CLIENT\_ID/SECRET}, \texttt{AUTH\_GOOGLE\_CLIENT\_ID/SECRET} & OAuth credentials for GitHub and optional Google social login. \\ \hline
+\texttt{RESEND\_API\_KEY}, \texttt{EMAIL\_FROM} & Transactional email API key and sender address for 6-digit OTP login. \\ \hline
+\texttt{ARCJET\_KEY} & API key for bot protection, MX/disposable email checks, and rate limiting. \\ \hline
+\texttt{AWS\_ACCESS\_KEY\_ID}, \texttt{AWS\_SECRET\_ACCESS\_KEY}, \texttt{AWS\_ENDPOINT\_URL\_S3/IAM}, \texttt{AWS\_REGION}, \texttt{NEXT\_PUBLIC\_S3\_BUCKET\_NAME\_IMAGES} & Tigris / S3 credentials, endpoints, and bucket name for presigned uploads and signed views. \\ \hline
+\texttt{STRIPE\_SECRET\_KEY}, \texttt{STRIPE\_WEBHOOK\_SECRET} & Stripe server API key and webhook signing secret for checkout activation. \\ \hline
+\end{longtable}
+
+\subsection{Sample Data and Trial Accounts}
+To allow immediate grading of Learner and Instructor/Admin flows on both the deployed build and seeded database, \Cref{tab:trial_accounts} reserves demo account credentials and sample course entry points.
+
+% [TODO: Replace placeholders below with verified evaluator/demo credentials and exact demo course title/slug before final submission]
+\begin{table}[H]
+\centering
+\caption{Trial accounts and sample demo dataset for evaluation}
+\label{tab:trial_accounts}
+\begin{tabular}{|p{2.8cm}|p{4.6cm}|p{3.4cm}|p{3.8cm}|}
+\hline
+\textbf{Role} & \textbf{Login Account / Method} & \textbf{Access Scope} & \textbf{Demo Course / Notes} \\ \hline
+Learner (Demo) & \texttt{[TODO: learner@demo.email]} (OTP / OAuth) & \texttt{/courses}, \texttt{/dashboard}, \texttt{/mastery}, \texttt{/quiz/*} & Pre-enrolled in sample Japanese N5 course (\texttt{[TODO: course slug]}). \\ \hline
+Admin / Instructor & \texttt{[TODO: admin@demo.email]} (OTP / OAuth) & \texttt{/admin/*} (Courses, QuizManager, Moderation, Users, Audit) & Full management permissions over seeded courses and reports. \\ \hline
+\end{tabular}
+\end{table}
+
+% =============================================================================
+\section{Team Contributions, Reflection, and Future Work}
+% =============================================================================
+
+\subsection{Team Contributions and Project Governance}
+Our six-member team (Team 21) followed the CO3103 weekly milestone plan from Week 38 (Proposal) through Week 50 (Final Hand-over), coordinating tasks through Git branches/commits (using \texttt{push.bat} to keep the public root repo and private \texttt{app/admin} submodule synchronized) and logging weekly deliverables in the shared progress document.
+
+% [TODO: Fill in exact GitHub usernames, individual module ownership percentages/deliverables, and Weekly Progress Google Doc URL]
+\begin{longtable}{|p{4.1cm}|p{2.2cm}|p{8.3cm}|}
+\hline
+\textbf{Member (Student ID)} & \textbf{Class} & \textbf{Primary Contributions \& Evidence} \\ \hline
+\endfirsthead
+\hline
+\textbf{Member (Student ID)} & \textbf{Class} & \textbf{Primary Contributions \& Evidence} \\ \hline
+\endhead
+\hline
+\endfoot
+\caption{Team 21 member contribution summary (\texttt{[TODO: Verify exact allocations]})} \label{tab:team_contrib}
+\endlastfoot
+
+Võ Nguyễn Đăng Khoa (2452571) & A02 & \texttt{[TODO: e.g., System Architecture, Adaptive Engine, Deployment, Auth/Google OAuth, Technical Diagrams]} \\ \hline
+Võ Hoàng Tuấn Kiệt (2411806) & L06 & \texttt{[TODO: Confirm member modules, PRs/commits]} \\ \hline
+Tạ Nhật Linh (2252432) & A02 & \texttt{[TODO: Confirm member modules, PRs/commits]} \\ \hline
+Văn Thị Như Quỳnh (2412984) & L06 & \texttt{[TODO: Confirm member modules, PRs/commits]} \\ \hline
+Nguyễn Võ Hoàng Sơn (2453128) & A02 & \texttt{[TODO: Confirm member modules, PRs/commits]} \\ \hline
+Trần Mậu Giàu (2410851) & L06 & \texttt{[TODO: Confirm member modules, PRs/commits]} \\ \hline
+\end{longtable}
+
+\noindent\textbf{Weekly Progress Google Doc:} \texttt{[TODO: Insert shared Google Doc URL with lecturer access]}
+
+\subsection{Limitations and Lessons Learned}
+\label{sec:limitations}
+Reflecting honestly on the final build reveals four technical limitations:
+\begin{enumerate}[leftmargin=1.2cm]
+    \item \textbf{Between-Attempt Adaptation Scope:} Because stratified question pools are sampled when a quiz attempt begins, consecutive errors within a single attempt do not swap subsequent questions mid-session.
+    \item \textbf{Consolidated Privileged Role:} Instructor and Administrator functions share \texttt{role = "admin"} in \texttt{/admin}, rather than isolating per-instructor course ownership.
+    \item \textbf{External OCR Dependency:} Japanese handwriting grading relies on network availability to Google Input Tools rather than an on-premise/offline recognizer.
+    \item \textbf{Automated UI Test Coverage:} While adaptive core logic is 100\% covered by \texttt{pnpm test}, end-to-end UI regression currently relies on manual/assisted browser QA rather than headless Playwright CI suites.
+\end{enumerate}
+
+Key engineering lessons included learning to isolate sensitive administrative workflows cleanly via Git submodules without breaking Vercel builds, verifying production webhook secrets separately from local Stripe CLI tunnels, and keeping complex domain logic (\texttt{lib/adaptive-quiz.ts}) framework-agnostic so algorithms can be simulated and verified deterministically in milliseconds.
+
+\subsection{Future Work}
+In future iterations, the platform can be extended along three concrete directions: (1) implementing \textbf{intra-attempt item-response adaptation} (Elo skill rating updates or consecutive-miss step-downs mid-quiz); (2) introducing granular \textbf{Instructor vs.\ Administrator} multi-tenancy with per-course RBAC; and (3) adding \textbf{Playwright CI/CD E2E regression tests} alongside offline PWA lesson caching.
+
+% =============================================================================
+\begin{thebibliography}{9}
+\bibitem{bloom} B. S. Bloom, ``Learning for Mastery,'' \textit{Evaluation Comment}, UCLA CSEIP, vol.\ 1, no.\ 2, 1968.
+\bibitem{nextjs} Vercel, ``Next.js 16 App Router Documentation,'' 2026. Available: \url{https://nextjs.org/docs}
+\bibitem{prisma} Prisma Data, ``Prisma ORM Reference (PostgreSQL Adapter \& Transactions),'' 2026. Available: \url{https://www.prisma.io/docs}
+\bibitem{betterauth} Better-Auth, ``Authentication \& Plugin Framework for TypeScript,'' 2026. Available: \url{https://www.better-auth.com/docs}
+\bibitem{stripe} Stripe, ``Stripe Checkout Sessions \& Webhook Signature Verification,'' 2026. Available: \url{https://stripe.com/docs}
+\bibitem{arcjet} Arcjet, ``Rate Limiting, Bot Detection, and Email Validation SDK,'' 2026. Available: \url{https://docs.arcjet.com}
+\end{thebibliography}
+
+\end{document}

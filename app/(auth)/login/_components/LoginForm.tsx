@@ -13,7 +13,7 @@ import { Input } from "@/components/ui/input";
 import { authClient } from "@/lib/auth-client";
 import { toast } from "sonner";
 import { FormEvent, useState, useTransition } from "react";
-import { Loader, Loader2, Send } from "lucide-react";
+import { GraduationCap, Loader, Loader2, Send, ShieldCheck } from "lucide-react";
 import { useRouter } from "next/navigation";
 
 export function LoginForm() {
@@ -21,7 +21,11 @@ export function LoginForm() {
   const [githubPending, startGithubTransition] = useTransition();
   const [googlePending, startGoogleTransition] = useTransition();
   const [emailPending, startEmailTransition] = useTransition();
+  const [demoPending, setDemoPending] = useState<"user" | "admin" | null>(null);
   const [email, setEmail] = useState("");
+
+  const isAnyPending =
+    githubPending || googlePending || emailPending || demoPending !== null;
 
   async function signInWithGithub() {
     startGithubTransition(async () => {
@@ -84,6 +88,34 @@ export function LoginForm() {
     });
   }
 
+  async function signInWithDemo(role: "user" | "admin") {
+    try {
+      setDemoPending(role);
+      const res = await fetch("/api/demo-login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ role }),
+      });
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => null);
+        toast.error(data?.error || "Demo login failed. Please try again.");
+        setDemoPending(null);
+        return;
+      }
+
+      toast.success(
+        role === "admin"
+          ? "Signed in as Demo Admin, redirecting..."
+          : "Signed in as Demo Learner, redirecting..."
+      );
+      window.location.href = role === "admin" ? "/admin" : "/dashboard";
+    } catch {
+      toast.error("Network error during demo login");
+      setDemoPending(null);
+    }
+  }
+
   return (
     <Card>
       <CardHeader>
@@ -97,7 +129,7 @@ export function LoginForm() {
         <div className="flex flex-col gap-2">
           <Button
             type="button"
-            disabled={githubPending || googlePending}
+            disabled={isAnyPending}
             onClick={signInWithGoogle}
             className="w-full"
             variant="outline"
@@ -134,7 +166,7 @@ export function LoginForm() {
 
           <Button
             type="button"
-            disabled={githubPending || googlePending}
+            disabled={isAnyPending}
             onClick={signInWithGithub}
             className="w-full"
             variant="outline"
@@ -169,7 +201,7 @@ export function LoginForm() {
             />
           </div>
 
-          <Button type="submit" disabled={emailPending || !email.trim()}>
+          <Button type="submit" disabled={isAnyPending || !email.trim()}>
             {emailPending ? (
               <>
                 <Loader2 className="size-4 animate-spin" />
@@ -183,6 +215,52 @@ export function LoginForm() {
             )}
           </Button>
         </form>
+
+        <div className="relative text-center text-sm after:absolute after:inset-0 after:top-1/2 after:z-0 after:flex after:items-center after:border-t after:border-border">
+          <span className="relative z-10 bg-card px-2 text-muted-foreground">
+            Quick Trial Access
+          </span>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={isAnyPending}
+            onClick={() => signInWithDemo("user")}
+          >
+            {demoPending === "user" ? (
+              <>
+                <Loader2 className="size-4 animate-spin" />
+                <span>Signing in...</span>
+              </>
+            ) : (
+              <>
+                <GraduationCap className="size-4" />
+                <span>Demo Learner</span>
+              </>
+            )}
+          </Button>
+
+          <Button
+            type="button"
+            variant="outline"
+            disabled={isAnyPending}
+            onClick={() => signInWithDemo("admin")}
+          >
+            {demoPending === "admin" ? (
+              <>
+                <Loader2 className="size-4 animate-spin" />
+                <span>Signing in...</span>
+              </>
+            ) : (
+              <>
+                <ShieldCheck className="size-4" />
+                <span>Demo Admin</span>
+              </>
+            )}
+          </Button>
+        </div>
       </CardContent>
     </Card>
   );

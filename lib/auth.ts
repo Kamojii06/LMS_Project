@@ -4,15 +4,16 @@ import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { prisma } from "./db";
 import { env } from "./env";
-import { emailOTP } from "better-auth/plugins"
+import { emailOTP, admin } from "better-auth/plugins";
 import { resend } from "./resend";
-import { admin } from "better-auth/plugins";
-
 
 export const auth = betterAuth({
     database: prismaAdapter(prisma, {
-        provider: "postgresql", // or "mysql", "sqlite", ...etc
+        provider: "postgresql",
     }),
+    emailAndPassword: {
+        enabled: true, // Dùng nội bộ cho /api/demo-login (không hiện ô password trên UI)
+    },
     socialProviders: {
         github: {
             clientId: env.AUTH_GITHUB_CLIENT_ID,
@@ -30,7 +31,7 @@ export const auth = betterAuth({
 
     plugins: [
         emailOTP({
-            async sendVerificationOTP({email, otp}) {
+            async sendVerificationOTP({ email, otp }) {
                 const { error } = await resend.emails.send({
                     from: env.EMAIL_FROM || 'LMS <onboarding@resend.dev>',
                     to: [email],
