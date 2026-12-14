@@ -45,6 +45,13 @@ const REPORT_REASONS = [
   "Misleading information",
 ] as const;
 
+function countCommentTree(items: LessonCommentItem[]): number {
+  return items.reduce(
+    (sum, item) => sum + 1 + countCommentTree(item.replies),
+    0
+  );
+}
+
 export function LessonDiscussionSection({
   courseSlug,
   lessonId,
@@ -152,12 +159,148 @@ export function LessonDiscussionSection({
     });
   }
 
+  const totalCommentCount = countCommentTree(comments);
+
+  function renderReplyForm(target: LessonCommentItem) {
+    if (replyTargetId !== target.id) return null;
+
+    return (
+      <div className="border-l-2 pl-4 space-y-2 pt-2">
+        <Textarea
+          value={replyContent}
+          disabled={pending}
+          onChange={(e) => setReplyContent(e.target.value)}
+          placeholder={`Reply to ${target.user.name}...`}
+          className="min-h-[60px]"
+        />
+        <div className="flex justify-end gap-2">
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            onClick={() => setReplyTargetId(null)}
+          >
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            size="xs"
+            disabled={pending || !replyContent.trim()}
+            onClick={() => handlePostReply(target.id)}
+          >
+            Reply
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  function renderNestedReply(reply: LessonCommentItem, depth: number) {
+    const canDelReply = reply.user.id === currentUserId || isAdmin;
+    const canReportReply = reply.user.id !== currentUserId;
+    const indentReplies = depth < 3;
+
+    return (
+      <div key={reply.id} className="space-y-2">
+        <div className="rounded-md bg-muted/35 p-3 space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 flex-wrap text-xs">
+              <span className="font-semibold text-foreground">
+                {reply.user.name}
+              </span>
+              {reply.user.role === "admin" && (
+                <Badge variant="secondary" className="text-[10px] py-0">
+                  Instructor
+                </Badge>
+              )}
+              <span
+                suppressHydrationWarning
+                className="text-muted-foreground"
+              >
+                {new Date(reply.createdAt).toLocaleDateString("en-US", {
+                  month: "short",
+                  day: "numeric",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1 shrink-0">
+              <Button
+                type="button"
+                size="xs"
+                variant="ghost"
+                onClick={() => {
+                  setReplyTargetId((prev) =>
+                    prev === reply.id ? null : reply.id
+                  );
+                  setReplyContent("");
+                }}
+              >
+                <Reply className="size-3 mr-1" />
+                Reply
+              </Button>
+
+              {canReportReply && (
+                <Button
+                  type="button"
+                  size="icon-xs"
+                  variant="ghost"
+                  title="Report"
+                  onClick={() => {
+                    setReportTargetId(reply.id);
+                    setReportReason(REPORT_REASONS[0]);
+                    setReportDetails("");
+                  }}
+                >
+                  <Flag className="size-3 text-muted-foreground" />
+                </Button>
+              )}
+              {canDelReply && (
+                <Button
+                  type="button"
+                  size="icon-xs"
+                  variant="ghost"
+                  disabled={pending}
+                  title="Delete"
+                  onClick={() => handleDelete(reply.id)}
+                  className="text-destructive hover:text-destructive"
+                >
+                  <Trash2 className="size-3" />
+                </Button>
+              )}
+            </div>
+          </div>
+
+          <p className="text-sm whitespace-pre-wrap leading-relaxed">
+            {reply.content}
+          </p>
+        </div>
+
+        {renderReplyForm(reply)}
+
+        {reply.replies.length > 0 && (
+          <div
+            className={
+              indentReplies
+                ? "border-l-2 pl-4 space-y-2.5 pt-1"
+                : "space-y-2.5 pt-1"
+            }
+          >
+            {reply.replies.map((child) => renderNestedReply(child, depth + 1))}
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
     <section className="mt-8 space-y-4 border-t pt-6">
       <div className="flex items-center gap-2">
         <MessageSquare className="size-4 text-primary" />
         <h2 className="text-lg font-semibold tracking-tight">
-          Discussion ({comments.length})
+          Discussion ({totalCommentCount})
         </h2>
       </div>
 
@@ -278,115 +421,13 @@ export function LessonDiscussionSection({
 
                   {comment.replies.length > 0 && (
                     <div className="border-l-2 pl-4 space-y-2.5 pt-1">
-                      {comment.replies.map((reply) => {
-                        const canDelReply =
-                          reply.user.id === currentUserId || isAdmin;
-                        const canReportReply = reply.user.id !== currentUserId;
-
-                        return (
-                          <div
-                            key={reply.id}
-                            className="rounded-md bg-muted/35 p-3 space-y-1.5"
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <div className="flex items-center gap-2 flex-wrap text-xs">
-                                <span className="font-semibold text-foreground">
-                                  {reply.user.name}
-                                </span>
-                                {reply.user.role === "admin" && (
-                                  <Badge
-                                    variant="secondary"
-                                    className="text-[10px] py-0"
-                                  >
-                                    Instructor
-                                  </Badge>
-                                )}
-                                <span
-                                  suppressHydrationWarning
-                                  className="text-muted-foreground"
-                                >
-                                  {new Date(reply.createdAt).toLocaleDateString(
-                                    "en-US",
-                                    {
-                                      month: "short",
-                                      day: "numeric",
-                                      hour: "2-digit",
-                                      minute: "2-digit",
-                                    }
-                                  )}
-                                </span>
-                              </div>
-
-                              <div className="flex items-center gap-1 shrink-0">
-                                {canReportReply && (
-                                  <Button
-                                    type="button"
-                                    size="icon-xs"
-                                    variant="ghost"
-                                    title="Report"
-                                    onClick={() => {
-                                      setReportTargetId(reply.id);
-                                      setReportReason(REPORT_REASONS[0]);
-                                      setReportDetails("");
-                                    }}
-                                  >
-                                    <Flag className="size-3 text-muted-foreground" />
-                                  </Button>
-                                )}
-                                {canDelReply && (
-                                  <Button
-                                    type="button"
-                                    size="icon-xs"
-                                    variant="ghost"
-                                    disabled={pending}
-                                    title="Delete"
-                                    onClick={() => handleDelete(reply.id)}
-                                    className="text-destructive hover:text-destructive"
-                                  >
-                                    <Trash2 className="size-3" />
-                                  </Button>
-                                )}
-                              </div>
-                            </div>
-
-                            <p className="text-sm whitespace-pre-wrap leading-relaxed">
-                              {reply.content}
-                            </p>
-                          </div>
-                        );
-                      })}
+                      {comment.replies.map((reply) =>
+                        renderNestedReply(reply, 1)
+                      )}
                     </div>
                   )}
 
-                  {replyTargetId === comment.id && (
-                    <div className="border-l-2 pl-4 space-y-2 pt-1">
-                      <Textarea
-                        value={replyContent}
-                        disabled={pending}
-                        onChange={(e) => setReplyContent(e.target.value)}
-                        placeholder="Write a reply..."
-                        className="min-h-[60px]"
-                      />
-                      <div className="flex justify-end gap-2">
-                        <Button
-                          type="button"
-                          size="xs"
-                          variant="outline"
-                          onClick={() => setReplyTargetId(null)}
-                        >
-                          Cancel
-                        </Button>
-                        <Button
-                          type="button"
-                          size="xs"
-                          disabled={pending || !replyContent.trim()}
-                          onClick={() => handlePostReply(comment.id)}
-                        >
-                          Reply
-                        </Button>
-                      </div>
-                    </div>
-                  )}
+                  {renderReplyForm(comment)}
                 </CardContent>
               </Card>
             );

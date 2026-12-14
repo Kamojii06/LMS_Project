@@ -1,4 +1,4 @@
-import arcjet, { createMiddleware, detectBot } from "@arcjet/next";
+import arcjet, { detectBot } from "@arcjet/next";
 import { env } from "./lib/env";
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionCookie } from "better-auth/cookies";
@@ -18,29 +18,38 @@ const aj = arcjet({
   ],
 });
 
-async function authMiddleware(request: NextRequest) {
+export const config = {
+  matcher: [
+    "/((?!_next/|__nextjs|favicon\\.ico|logo\\.jpg|api/auth|api/webhook/stripe|api/s3/view|api/notifications).*)",
+  ],
+};
+
+export default async function middleware(request: NextRequest) {
+  const { pathname } = request.nextUrl;
+
+  if (pathname.startsWith("/_next") || pathname.startsWith("/__nextjs")) {
+    return NextResponse.next();
+  }
+
   const sessionCookie = getSessionCookie(request);
 
-  if (!sessionCookie) {
-    return NextResponse.redirect(new URL("/login", request.url));
+  if (pathname.startsWith("/admin") || pathname.startsWith("/dashboard")) {
+    if (!sessionCookie) {
+      return NextResponse.redirect(new URL("/login", request.url));
+    }
+    return NextResponse.next();
+  }
+
+  const isPrefetch =
+    request.headers.get("next-router-prefetch") === "1" ||
+    request.headers.get("purpose") === "prefetch";
+
+  if (process.env.NODE_ENV === "production" && !sessionCookie && !isPrefetch) {
+    const decision = await aj.protect(request);
+    if (decision.isDenied()) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
   }
 
   return NextResponse.next();
 }
-
-export const config = {
-  matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|logo.jpg|api/auth|api/webhook/stripe).*)",
-  ],
-};
-
-export default createMiddleware(aj, async (request: NextRequest) => {
-  if (
-    request.nextUrl.pathname.startsWith("/admin") ||
-    request.nextUrl.pathname.startsWith("/dashboard")
-  ) {
-    return authMiddleware(request);
-  }
-
-  return NextResponse.next();
-});

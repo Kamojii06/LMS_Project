@@ -137,10 +137,10 @@ export function LessonQuizzesSection({
                                 className={cn(
                                   att.passed
                                     ? "text-emerald-600 dark:text-emerald-400 font-medium"
-                                    : "text-muted-foreground"
+                                    : "text-rose-600 dark:text-rose-400 font-medium"
                                 )}
                               >
-                                {att.passed ? "Passed" : "Try Again"}
+                                {att.passed ? "Passed" : "Failed"}
                               </span>
                               <span className="text-muted-foreground">
                                 {new Date(att.createdAt).toLocaleDateString(

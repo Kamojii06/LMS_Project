@@ -176,12 +176,18 @@ export default async function SlugPage({ params }: { params: Params }) {
             <CardContent className="p-6">
               <div className="flex items-center justify-between mb-6">
                 <span className="text-lg font-medium">Price</span>
-                <span className="text-2xl font-bold text-primary">
-                  {new Intl.NumberFormat("en-US", {
-                    style: "currency",
-                    currency: "USD",
-                  }).format(course.price)}
-                </span>
+                {course.price === 0 ? (
+                  <span className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">
+                    Free
+                  </span>
+                ) : (
+                  <span className="text-2xl font-bold text-primary">
+                    {new Intl.NumberFormat("en-US", {
+                      style: "currency",
+                      currency: "USD",
+                    }).format(course.price)}
+                  </span>
+                )}
               </div>
 
               <div className="mb-6 space-y-3 rounded-lg bg-muted p-4">
@@ -277,11 +283,16 @@ export default async function SlugPage({ params }: { params: Params }) {
                   Watch Course
                 </Link>
               ) : (
-                <EnrollmentButton courseId={course.id} />
+                <EnrollmentButton
+                  courseId={course.id}
+                  isFree={course.price === 0}
+                />
               )}
 
               <p className="mt-3 text-center text-xs text-muted-foreground">
-                30-day money-back guarantee
+                {course.price === 0
+                  ? "Instant free access — no payment required"
+                  : "30-day money-back guarantee"}
               </p>
             </CardContent>
           </Card>

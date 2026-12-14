@@ -1,4 +1,4 @@
-import { getCoursePlayData } from "@/app/data/course/get-enrolled-courses";
+import { getCourseSidebarData } from "@/app/data/course/get-course-sidebar-data";
 import { EmptyState } from "@/components/general/EmptyState";
 import { redirect } from "next/navigation";
 
@@ -10,7 +10,7 @@ export default async function DashboardCourseEntryPage({
   params: Params;
 }) {
   const { slug } = await params;
-  const course = await getCoursePlayData(slug);
+  const { course } = await getCourseSidebarData(slug);
 
   let prevChaptersCleared = true;
 
@@ -29,7 +29,7 @@ export default async function DashboardCourseEntryPage({
     }
 
     if (ch.chapterQuiz) {
-      const chapterPassed = ch.chapterQuiz.masteries.some((m) => m.hardPassed);
+      const chapterPassed = ch.chapterQuiz.completed;
       if (!chapterPassed) {
         redirect(`/dashboard/${course.slug}/quiz/${ch.chapterQuiz.id}`);
       }

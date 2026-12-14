@@ -1,13 +1,10 @@
 import "server-only";
 
-import { auth } from "@/lib/auth";
+import { getServerSession } from "@/app/data/user/get-session";
 import { prisma } from "@/lib/db";
-import { headers } from "next/headers";
 
 export async function checkIfCourseBought(courseId:string): Promise<boolean> {
-    const session = await auth.api.getSession({
-        headers: await headers(),
-    });
+    const session = await getServerSession();
 
     if(!session?.user) return false;
     

@@ -11,6 +11,12 @@ export const auth = betterAuth({
     database: prismaAdapter(prisma, {
         provider: "postgresql",
     }),
+    session: {
+        cookieCache: {
+            enabled: true,
+            maxAge: 60,
+        },
+    },
     emailAndPassword: {
         enabled: true, // Dùng nội bộ cho /api/demo-login (không hiện ô password trên UI)
     },

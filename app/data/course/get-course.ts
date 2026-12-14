@@ -1,14 +1,11 @@
 import "server-only";
 
-import { auth } from "@/lib/auth";
+import { getServerSession } from "@/app/data/user/get-session";
 import { prisma } from "@/lib/db";
-import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 
 export async function getIndividualCourse(slug: string) {
-  const session = await auth.api.getSession({
-    headers: await headers(),
-  });
+  const session = await getServerSession();
   const isAdmin = session?.user?.role === "admin";
 
   const course = await prisma.course.findFirst({

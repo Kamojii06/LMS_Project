@@ -7,6 +7,31 @@ import { prisma } from "@/lib/db";
 import { auth } from "@/lib/auth";
 
 const SIGNED_URL_EXPIRATION = 60 * 60; // 1 hour
+const PUBLIC_CACHE_TTL_MS = 25 * 60 * 1000; // 25 minutes
+const MAX_PUBLIC_CACHE_ENTRIES = 500;
+
+const publicUrlCache = new Map<string, { url: string; expiresAt: number }>();
+
+function getCachedPublicUrl(key: string): string | null {
+  const cached = publicUrlCache.get(key);
+  if (!cached) return null;
+  if (Date.now() > cached.expiresAt) {
+    publicUrlCache.delete(key);
+    return null;
+  }
+  return cached.url;
+}
+
+function setCachedPublicUrl(key: string, url: string) {
+  if (publicUrlCache.size >= MAX_PUBLIC_CACHE_ENTRIES) {
+    const oldestKey = publicUrlCache.keys().next().value;
+    if (oldestKey) publicUrlCache.delete(oldestKey);
+  }
+  publicUrlCache.set(key, {
+    url,
+    expiresAt: Date.now() + PUBLIC_CACHE_TTL_MS,
+  });
+}
 
 export async function GET(req: NextRequest) {
   const key = req.nextUrl.searchParams.get("key")?.trim();
@@ -16,6 +41,16 @@ export async function GET(req: NextRequest) {
   }
 
   try {
+    const cachedPublicUrl = getCachedPublicUrl(key);
+    if (cachedPublicUrl) {
+      const response = NextResponse.redirect(cachedPublicUrl, 302);
+      response.headers.set(
+        "Cache-Control",
+        "public, max-age=1800, stale-while-revalidate=600"
+      );
+      return response;
+    }
+
     const isRichTextImage = key.startsWith("richtext/");
 
     const [courseWithThumb, lessonWithMedia] = isRichTextImage
@@ -91,10 +126,16 @@ export async function GET(req: NextRequest) {
       expiresIn: SIGNED_URL_EXPIRATION,
     });
 
+    if (isPublicAsset) {
+      setCachedPublicUrl(key, signedUrl);
+    }
+
     const response = NextResponse.redirect(signedUrl, 302);
     response.headers.set(
       "Cache-Control",
-      isPublicAsset ? "public, max-age=3000" : "no-store"
+      isPublicAsset
+        ? "public, max-age=1800, stale-while-revalidate=600"
+        : "no-store"
     );
     return response;
   } catch {

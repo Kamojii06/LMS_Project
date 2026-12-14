@@ -46,7 +46,13 @@ export function HandwritingPad({
   const [boxesStrokes, setBoxesStrokes] = useState<StrokePoint[][][]>([[]]);
   const [checking, setChecking] = useState(false);
   const [boxResults, setBoxResults] = useState<
-    { targetChar: string; recognizedChar: string; matched: boolean }[] | null
+    | {
+        targetChar: string;
+        recognizedChar: string;
+        matched: boolean;
+        strokeWarning?: string;
+      }[]
+    | null
   >(null);
 
   const canvasRefs = useRef<(HTMLCanvasElement | null)[]>([]);
@@ -243,6 +249,7 @@ export function HandwritingPad({
         boxCandidates: data.boxCandidates,
         wordCandidates: data.wordCandidates,
         targetAnswer,
+        boxStrokeCounts: boxesStrokes.map((s) => s.length),
       });
 
       setBoxResults(evaluation.boxResults);
@@ -360,16 +367,23 @@ export function HandwritingPad({
                   )}
                 </div>
               ) : (
-                <span
-                  className={cn(
-                    "text-xs font-medium",
-                    boxRes.matched
-                      ? "text-emerald-600 dark:text-emerald-400"
-                      : "text-rose-600 dark:text-rose-400"
+                <div className="flex flex-col items-center gap-0.5 text-center">
+                  <span
+                    className={cn(
+                      "text-xs font-medium",
+                      boxRes.matched
+                        ? "text-emerald-600 dark:text-emerald-400"
+                        : "text-rose-600 dark:text-rose-400"
+                    )}
+                  >
+                    {boxRes.recognizedChar}
+                  </span>
+                  {boxRes.strokeWarning && (
+                    <span className="text-[11px] text-rose-500">
+                      {boxRes.strokeWarning}
+                    </span>
                   )}
-                >
-                  {boxRes.recognizedChar}
-                </span>
+                </div>
               )}
             </div>
           );

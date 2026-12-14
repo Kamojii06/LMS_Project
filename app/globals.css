@@ -7,38 +7,38 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
-  --background: oklch(1.0000 0 0);
-  --foreground: oklch(0.3211 0 0);
-  --card: oklch(1.0000 0 0);
-  --card-foreground: oklch(0.3211 0 0);
-  --popover: oklch(1.0000 0 0);
-  --popover-foreground: oklch(0.3211 0 0);
-  --primary: oklch(0.6231 0.1880 259.8145);
-  --primary-foreground: oklch(1.0000 0 0);
-  --secondary: oklch(0.9670 0.0029 264.5419);
-  --secondary-foreground: oklch(0.4461 0.0263 256.8018);
-  --muted: oklch(0.9846 0.0017 247.8389);
-  --muted-foreground: oklch(0.5510 0.0234 264.3637);
-  --accent: oklch(0.9514 0.0250 236.8242);
-  --accent-foreground: oklch(0.3791 0.1378 265.5222);
-  --destructive: oklch(0.6368 0.2078 25.3313);
-  --destructive-foreground: oklch(1.0000 0 0);
-  --border: oklch(0.9276 0.0058 264.5313);
-  --input: oklch(0.9276 0.0058 264.5313);
-  --ring: oklch(0.6231 0.1880 259.8145);
-  --chart-1: oklch(0.6231 0.1880 259.8145);
-  --chart-2: oklch(0.5461 0.2152 262.8809);
-  --chart-3: oklch(0.4882 0.2172 264.3763);
-  --chart-4: oklch(0.4244 0.1809 265.6377);
-  --chart-5: oklch(0.3791 0.1378 265.5222);
-  --sidebar: oklch(0.9846 0.0017 247.8389);
-  --sidebar-foreground: oklch(0.3211 0 0);
-  --sidebar-primary: oklch(0.6231 0.1880 259.8145);
-  --sidebar-primary-foreground: oklch(1.0000 0 0);
-  --sidebar-accent: oklch(0.9514 0.0250 236.8242);
-  --sidebar-accent-foreground: oklch(0.3791 0.1378 265.5222);
-  --sidebar-border: oklch(0.9276 0.0058 264.5313);
-  --sidebar-ring: oklch(0.6231 0.1880 259.8145);
+  --background: oklch(0.945 0.006 85);
+  --foreground: oklch(0.24 0.012 255);
+  --card: oklch(0.975 0.004 85);
+  --card-foreground: oklch(0.24 0.012 255);
+  --popover: oklch(0.978 0.004 85);
+  --popover-foreground: oklch(0.24 0.012 255);
+  --primary: oklch(0.55 0.165 258);
+  --primary-foreground: oklch(0.985 0.003 85);
+  --secondary: oklch(0.905 0.007 85);
+  --secondary-foreground: oklch(0.32 0.015 255);
+  --muted: oklch(0.915 0.006 85);
+  --muted-foreground: oklch(0.46 0.015 255);
+  --accent: oklch(0.905 0.02 245);
+  --accent-foreground: oklch(0.32 0.11 260);
+  --destructive: oklch(0.60 0.195 25.3313);
+  --destructive-foreground: oklch(0.985 0.003 85);
+  --border: oklch(0.855 0.008 85);
+  --input: oklch(0.855 0.008 85);
+  --ring: oklch(0.55 0.165 258);
+  --chart-1: oklch(0.55 0.165 258);
+  --chart-2: oklch(0.50 0.19 262.8809);
+  --chart-3: oklch(0.46 0.19 264.3763);
+  --chart-4: oklch(0.40 0.165 265.6377);
+  --chart-5: oklch(0.35 0.125 265.5222);
+  --sidebar: oklch(0.928 0.006 85);
+  --sidebar-foreground: oklch(0.24 0.012 255);
+  --sidebar-primary: oklch(0.55 0.165 258);
+  --sidebar-primary-foreground: oklch(0.985 0.003 85);
+  --sidebar-accent: oklch(0.89 0.018 245);
+  --sidebar-accent-foreground: oklch(0.30 0.11 260);
+  --sidebar-border: oklch(0.855 0.008 85);
+  --sidebar-ring: oklch(0.55 0.165 258);
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
   --font-serif: Source Serif 4, serif;
   --font-mono: var(--font-geist-mono), ui-monospace, monospace;
@@ -181,4 +181,68 @@
 
 body {
   padding-right: 0px !important;
+}
+
+@keyframes top-loader-primary {
+  0% {
+    transform: translateX(0%) scaleX(0);
+  }
+  15% {
+    transform: translateX(0%) scaleX(0.16);
+  }
+  46% {
+    transform: translateX(20%) scaleX(0.56);
+  }
+  76% {
+    transform: translateX(84%) scaleX(0.16);
+  }
+  90%,
+  100% {
+    transform: translateX(100%) scaleX(0);
+  }
+}
+
+@keyframes top-loader-secondary {
+  0% {
+    transform: translateX(0%) scaleX(0);
+  }
+  18% {
+    transform: translateX(2%) scaleX(0.14);
+  }
+  50% {
+    transform: translateX(28%) scaleX(0.46);
+  }
+  80% {
+    transform: translateX(88%) scaleX(0.12);
+  }
+  92%,
+  100% {
+    transform: translateX(100%) scaleX(0);
+  }
+}
+
+.animate-top-loader-primary {
+  width: 100%;
+  transform: translateX(0%) scaleX(0);
+  transform-origin: left center;
+  animation: top-loader-primary 1.75s linear infinite backwards;
+  will-change: transform;
+}
+
+.animate-top-loader-secondary {
+  width: 100%;
+  transform: translateX(0%) scaleX(0);
+  transform-origin: left center;
+  animation: top-loader-secondary 1.75s linear infinite backwards;
+  animation-delay: 0.85s;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-top-loader-primary,
+  .animate-top-loader-secondary {
+    animation: none;
+    width: 100%;
+    opacity: 0.75;
+  }
 }

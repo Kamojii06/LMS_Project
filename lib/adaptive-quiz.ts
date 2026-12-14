@@ -1,3 +1,5 @@
+import { validateCharacterStrokeCount } from "./kanji-strokes.ts";
+
 export const QUIZ_DIFFICULTIES = ["Easy", "Medium", "Hard"] as const;
 export type QuizDifficultyLevel = (typeof QUIZ_DIFFICULTIES)[number];
 
@@ -144,10 +146,16 @@ export function evaluateHandwritingRecognition(params: {
   boxCandidates: string[][];
   wordCandidates: string[];
   targetAnswer: string;
+  boxStrokeCounts?: number[];
 }): {
   isCorrect: boolean;
   recognizedText: string;
-  boxResults: { targetChar: string; recognizedChar: string; matched: boolean }[];
+  boxResults: {
+    targetChar: string;
+    recognizedChar: string;
+    matched: boolean;
+    strokeWarning?: string;
+  }[];
 } {
   const targetChars = splitTargetCharacters(params.targetAnswer);
   if (targetChars.length === 0 || params.boxCandidates.length === 0) {
@@ -160,9 +168,17 @@ export function evaluateHandwritingRecognition(params: {
     .map(cleanCandidateToken)
     .filter((w) => w.length > 0);
 
+  const allBoxesPassStrokeCount =
+    !params.boxStrokeCounts ||
+    (params.boxStrokeCounts.length === targetChars.length &&
+      targetChars.every((ch, idx) =>
+        validateCharacterStrokeCount(ch, params.boxStrokeCounts![idx] ?? 0).valid
+      ));
+
   const wordTopMatch =
     sameLength &&
-    cleanedWords.slice(0, 2).some((word) => {
+    allBoxesPassStrokeCount &&
+    cleanedWords.slice(0, 1).some((word) => {
       const wordChars = Array.from(word);
       if (wordChars.length !== targetChars.length) return false;
       return wordChars.every((ch, idx) =>
@@ -203,6 +219,22 @@ export function evaluateHandwritingRecognition(params: {
       cands,
       targetChar
     );
+
+    const drawnCount = params.boxStrokeCounts?.[idx];
+    const strokeCheck =
+      typeof drawnCount === "number"
+        ? validateCharacterStrokeCount(targetChar, drawnCount)
+        : { valid: true as const };
+
+    if (!strokeCheck.valid) {
+      return {
+        targetChar,
+        recognizedChar: recognized || "?",
+        matched: false,
+        strokeWarning: strokeCheck.reason,
+      };
+    }
+
     return {
       targetChar,
       recognizedChar: recognized || "?",

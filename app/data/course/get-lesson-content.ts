@@ -45,57 +45,58 @@ export async function getLessonContent(lessonId: string) {
     return notFound();
   }
 
-  if (session.role !== "admin") {
-    const enrollment = await prisma.enrollment.findUnique({
+  const [enrollment, precedingChaptersWithQuiz] = await Promise.all([
+    session.role !== "admin"
+      ? prisma.enrollment.findUnique({
+          where: {
+            userId_courseId: {
+              userId: session.id,
+              courseId: lesson.Chapter.courseId,
+            },
+          },
+          select: {
+            status: true,
+          },
+        })
+      : Promise.resolve({ status: "Active" as const }),
+    prisma.chapter.findMany({
       where: {
-        userId_courseId: {
-          userId: session.id,
-          courseId: lesson.Chapter.courseId,
+        courseId: lesson.Chapter.courseId,
+        position: {
+          lt: lesson.Chapter.position,
+        },
+        chapterQuiz: {
+          isNot: null,
         },
       },
+      orderBy: {
+        position: "asc",
+      },
       select: {
-        status: true,
-      },
-    });
-
-    if (!enrollment || enrollment.status !== "Active") {
-      return notFound();
-    }
-  }
-
-  const precedingChaptersWithQuiz = await prisma.chapter.findMany({
-    where: {
-      courseId: lesson.Chapter.courseId,
-      position: {
-        lt: lesson.Chapter.position,
-      },
-      chapterQuiz: {
-        isNot: null,
-      },
-    },
-    orderBy: {
-      position: "asc",
-    },
-    select: {
-      id: true,
-      title: true,
-      position: true,
-      chapterQuiz: {
-        select: {
-          id: true,
-          title: true,
-          masteries: {
-            where: {
-              userId: session.id,
-            },
-            select: {
-              hardPassed: true,
+        id: true,
+        title: true,
+        position: true,
+        chapterQuiz: {
+          select: {
+            id: true,
+            title: true,
+            masteries: {
+              where: {
+                userId: session.id,
+              },
+              select: {
+                hardPassed: true,
+              },
             },
           },
         },
       },
-    },
-  });
+    }),
+  ]);
+
+  if (session.role !== "admin" && (!enrollment || enrollment.status !== "Active")) {
+    return notFound();
+  }
 
   const blockingChapter = precedingChaptersWithQuiz.find(
     (ch) => !ch.chapterQuiz?.masteries.some((m) => m.hardPassed)

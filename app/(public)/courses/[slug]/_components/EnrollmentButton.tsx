@@ -1,16 +1,26 @@
 "use client"
 
 import { Button } from "@/components/ui/button"
+import { triggerNavigationStart } from "@/components/general/TopNavigationProgress";
 import { tryCatch } from "@/hooks/try-catch";
 import { useTransition } from "react";
 import { enrollInCourseAction } from "../action";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
 
-export function EnrollmentButton({courseId} : {courseId:string}) {
+export function EnrollmentButton({
+    courseId,
+    isFree = false,
+}: {
+    courseId: string;
+    isFree?: boolean;
+}) {
     const [pending, startTransition] = useTransition();
 
     function onSubmit() {
+        if (isFree) {
+            triggerNavigationStart();
+        }
         startTransition(async () => {
             const { data: result, error } = await tryCatch(enrollInCourseAction(courseId));
 
@@ -34,6 +44,8 @@ export function EnrollmentButton({courseId} : {courseId:string}) {
                 <Loader2 className="size-4 animate-spin"/>
                 Loading...
                 </>
+            ) : isFree ? (
+                "Enroll for Free"
             ) : (
                 "Enroll Now!"
             )}

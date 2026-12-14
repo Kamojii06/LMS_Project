@@ -1,14 +1,11 @@
 import "server-only";
 
-import { auth } from "@/lib/auth";
-import { headers } from "next/headers";
+import { getServerSession } from "@/app/data/user/get-session";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 
 export const requireAdmin = cache(async () => {
-    const session = await auth.api.getSession({
-        headers: await headers(),
-    });
+    const session = await getServerSession();
 
     if (!session) {
         return redirect("/login");

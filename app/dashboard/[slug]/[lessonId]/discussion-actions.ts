@@ -71,7 +71,6 @@ export async function createLessonCommentAction(input: {
         where: {
           id: input.parentId,
           lessonId: lesson.id,
-          parentId: null,
           isHidden: false,
         },
         select: { id: true, userId: true },

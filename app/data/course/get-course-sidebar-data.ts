@@ -2,8 +2,9 @@ import "server-only";
 import { prisma } from "@/lib/db";
 import { requireUser } from "../user/require-user";
 import { notFound } from "next/navigation";
+import { cache } from "react";
 
-export async function getCourseSidebarData(slug: string) {
+export const getCourseSidebarData = cache(async (slug: string) => {
   const session = await requireUser();
 
   const course = await prisma.course.findUnique({
@@ -18,6 +19,16 @@ export async function getCourseSidebarData(slug: string) {
       level: true,
       category: true,
       slug: true,
+      enrollment: {
+        where: {
+          userId: session.id,
+          status: "Active",
+        },
+        select: {
+          status: true,
+        },
+        take: 1,
+      },
       chapter: {
         orderBy: {
           position: "asc",
@@ -49,7 +60,6 @@ export async function getCourseSidebarData(slug: string) {
               id: true,
               title: true,
               position: true,
-              description: true,
               lessonProgress: {
                 where: {
                   userId: session.id,
@@ -95,25 +105,16 @@ export async function getCourseSidebarData(slug: string) {
     return notFound();
   }
 
-  if (session.role !== "admin") {
-    const enrolled = await prisma.enrollment.findUnique({
-      where: {
-        userId_courseId: {
-          userId: session.id,
-          courseId: course.id,
-        },
-      },
-      select: { status: true },
-    });
-
-    if (!enrolled || enrolled.status !== "Active") {
-      return notFound();
-    }
+  if (session.role !== "admin" && course.enrollment.length === 0) {
+    return notFound();
   }
+
+  const { enrollment: _enrollment, ...courseData } = course;
+  void _enrollment;
 
   let previousChaptersCleared = true;
 
-  const enrichedChapters = course.chapter.map((ch) => {
+  const enrichedChapters = courseData.chapter.map((ch) => {
     const isLocked = !previousChaptersCleared;
 
     const allLessonQuizzesPassed = ch.lessons.every((lesson) =>
@@ -154,11 +155,11 @@ export async function getCourseSidebarData(slug: string) {
 
   return {
     course: {
-      ...course,
+      ...courseData,
       chapter: enrichedChapters,
     },
   };
-}
+});
 
 export type CourseSidebarDataType = Awaited<
   ReturnType<typeof getCourseSidebarData>

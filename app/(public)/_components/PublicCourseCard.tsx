@@ -17,6 +17,11 @@ export function PublicCourseCard({ data }: iAppProps) {
 
   return (
     <Card className="group relative py-0 gap-0">
+      {data.price === 0 && (
+        <Badge className="absolute top-2 left-2 z-10 bg-emerald-600 text-white hover:bg-emerald-600">
+          Free
+        </Badge>
+      )}
       <Badge className="absolute top-2 right-2 z-10">{data.level}</Badge>
 
       <Image

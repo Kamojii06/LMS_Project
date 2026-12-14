@@ -4,8 +4,6 @@ import { Suspense } from "react";
 import { CourseCatalogBrowser } from "./_components/CourseCatalogBrowser";
 import { PublicCourseCardSkeleton } from "../_components/PublicCourseCard";
 
-export const dynamic = "force-dynamic";
-
 export default function PublicCourseRoute() {
   return (
     <div className="mt-5">

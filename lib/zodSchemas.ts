@@ -30,7 +30,7 @@ export const courseSchema = z.object({
 
   fileKey: z.string().min(1, { message: "File is required" }),
 
-  price: z.number().min(1, { message: "Price must be a positive number" }),
+  price: z.number().min(0, { message: "Price must be 0 or greater" }),
 
   duration: z
     .number()

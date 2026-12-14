@@ -258,4 +258,24 @@ const hwShort = evaluateHandwritingRecognition({
 });
 assert.equal(hwShort.isCorrect, false);
 
+const hwIncompleteStrokes = evaluateHandwritingRecognition({
+  boxCandidates: [["職"]],
+  wordCandidates: ["職"],
+  targetAnswer: "職",
+  boxStrokeCounts: [12],
+});
+assert.equal(hwIncompleteStrokes.isCorrect, false);
+assert.equal(
+  hwIncompleteStrokes.boxResults[0]?.strokeWarning,
+  "Incomplete strokes (12/18)"
+);
+
+const hwValidStrokes = evaluateHandwritingRecognition({
+  boxCandidates: [["職"]],
+  wordCandidates: ["職"],
+  targetAnswer: "職",
+  boxStrokeCounts: [17],
+});
+assert.equal(hwValidStrokes.isCorrect, true);
+
 console.log("ALL DIRECTION 3 ADAPTIVE MASTERY TESTS PASSED 100%!");

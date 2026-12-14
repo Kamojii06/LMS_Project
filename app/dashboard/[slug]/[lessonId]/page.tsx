@@ -4,8 +4,10 @@ import { getLessonQuizzesForStudent } from "@/app/data/quiz/get-student-quiz-dat
 import { requireUser } from "@/app/data/user/require-user";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Lock } from "lucide-react";
 import Link from "next/link";
+import { Suspense } from "react";
 import { CourseContent } from "./_components/CourseContent";
 import { LessonDiscussionSection } from "./_components/LessonDiscussionSection";
 import { LessonQuizzesSection } from "./_components/LessonQuizzesSection";
@@ -49,23 +51,57 @@ export default async function DashboardLessonPlayerPage({
     );
   }
 
-  const [quizzes, comments] = await Promise.all([
-    getLessonQuizzesForStudent(lesson.Chapter.courseId, lesson.id),
-    getLessonComments(lesson.id),
-  ]);
+  const quizzes = await getLessonQuizzesForStudent(
+    lesson.Chapter.courseId,
+    lesson.id
+  );
   const canComplete = quizzes.every((q) => q.hardPassed);
 
   return (
     <div className="pb-12">
       <CourseContent data={lesson} canComplete={canComplete} />
       <LessonQuizzesSection courseSlug={slug} quizzes={quizzes} />
-      <LessonDiscussionSection
-        courseSlug={slug}
-        lessonId={lesson.id}
-        currentUserId={user.id}
-        isAdmin={user.role === "admin"}
-        comments={comments}
-      />
+      <Suspense fallback={<DiscussionSkeleton />}>
+        <LessonDiscussionLoader
+          courseSlug={slug}
+          lessonId={lesson.id}
+          currentUserId={user.id}
+          isAdmin={user.role === "admin"}
+        />
+      </Suspense>
+    </div>
+  );
+}
+
+async function LessonDiscussionLoader({
+  courseSlug,
+  lessonId,
+  currentUserId,
+  isAdmin,
+}: {
+  courseSlug: string;
+  lessonId: string;
+  currentUserId: string;
+  isAdmin: boolean;
+}) {
+  const comments = await getLessonComments(lessonId);
+  return (
+    <LessonDiscussionSection
+      courseSlug={courseSlug}
+      lessonId={lessonId}
+      currentUserId={currentUserId}
+      isAdmin={isAdmin}
+      comments={comments}
+    />
+  );
+}
+
+function DiscussionSkeleton() {
+  return (
+    <div className="mt-8 space-y-3 border-t border-border pt-6">
+      <Skeleton className="h-6 w-48" />
+      <Skeleton className="h-24 w-full rounded-lg" />
+      <Skeleton className="h-16 w-full rounded-lg" />
     </div>
   );
 }

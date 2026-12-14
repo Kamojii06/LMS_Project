@@ -1,5 +1,6 @@
 import "server-only";
 
+import { cache } from "react";
 import { requireUser } from "@/app/data/user/require-user";
 import {
   computeAdaptiveRecommendation,
@@ -77,67 +78,98 @@ function summarizeAttemptCounts(params: {
   };
 }
 
-export async function fetchCourseQuizContext(courseId: string, userId: string) {
-  const chapters = await prisma.chapter.findMany({
-    where: { courseId },
-    orderBy: { position: "asc" },
-    include: {
-      lessons: {
-        orderBy: { position: "asc" },
-        include: {
-          quizzes: {
-            where: { isChapterQuiz: false },
-            orderBy: { position: "asc" },
-            include: {
-              prerequisites: {
-                select: { prerequisiteQuizId: true },
-              },
-              questions: {
-                select: { id: true, difficulty: true },
-              },
-              masteries: {
-                where: { userId },
-              },
-              attempts: {
-                where: { userId },
-                orderBy: { createdAt: "desc" },
-                take: 10,
-                select: {
-                  id: true,
-                  difficulty: true,
-                  score: true,
-                  answers: true,
-                  createdAt: true,
+export const fetchCourseQuizContext = cache(
+  async (courseId: string, userId: string) => {
+    const chapters = await prisma.chapter.findMany({
+      where: { courseId },
+      orderBy: { position: "asc" },
+      select: {
+        id: true,
+        title: true,
+        position: true,
+        lessons: {
+          orderBy: { position: "asc" },
+          select: {
+            id: true,
+            title: true,
+            position: true,
+            quizzes: {
+              where: { isChapterQuiz: false },
+              orderBy: { position: "asc" },
+              select: {
+                id: true,
+                title: true,
+                position: true,
+                passCount: true,
+                questionCount: true,
+                prerequisites: {
+                  select: { prerequisiteQuizId: true },
+                },
+                questions: {
+                  select: { id: true, difficulty: true },
+                },
+                masteries: {
+                  where: { userId },
+                  select: {
+                    currentDifficulty: true,
+                    easyPassed: true,
+                    mediumPassed: true,
+                    hardPassed: true,
+                    bestHardScore: true,
+                  },
+                },
+                attempts: {
+                  where: { userId },
+                  orderBy: { createdAt: "desc" },
+                  take: 10,
+                  select: {
+                    id: true,
+                    difficulty: true,
+                    score: true,
+                    answers: true,
+                    createdAt: true,
+                  },
                 },
               },
             },
           },
         },
-      },
-      chapterQuiz: {
-        include: {
-          questions: {
-            select: { id: true, difficulty: true },
-          },
-          masteries: {
-            where: { userId },
-          },
-          attempts: {
-            where: { userId },
-            orderBy: { createdAt: "desc" },
-            take: 10,
-            select: {
-              id: true,
-              difficulty: true,
-              score: true,
-              answers: true,
-              createdAt: true,
+        chapterQuiz: {
+          select: {
+            id: true,
+            title: true,
+            position: true,
+            passCount: true,
+            questionCount: true,
+            questions: {
+              select: { id: true, difficulty: true },
+            },
+            masteries: {
+              where: { userId },
+              select: {
+                currentDifficulty: true,
+                easyPassed: true,
+                mediumPassed: true,
+                hardPassed: true,
+                bestHardScore: true,
+              },
+            },
+            attempts: {
+              where: { userId },
+              orderBy: { createdAt: "desc" },
+              take: 10,
+              select: {
+                id: true,
+                difficulty: true,
+                score: true,
+                answers: true,
+                createdAt: true,
+              },
             },
           },
         },
       },
-    },
-  });
+    });
 
   const firstCourseLessonId =
     chapters.flatMap((ch) => ch.lessons)[0]?.id ?? null;
@@ -469,8 +501,9 @@ export async function fetchCourseQuizContext(courseId: string, userId: string) {
     }
   }
 
-  return { enrichedQuizzes, quizTitleById, masteryByQuizId, chapters };
-}
+    return { enrichedQuizzes, quizTitleById, masteryByQuizId, chapters };
+  }
+);
 
 export async function getLessonQuizzesForStudent(
   courseId: string,

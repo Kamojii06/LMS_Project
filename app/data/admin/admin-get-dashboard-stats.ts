@@ -1,9 +1,10 @@
 import "server-only";
 
+import { cache } from "react";
 import { requireAdmin } from "./require-admin";
 import { prisma } from "@/lib/db";
 
-export async function adminGetDashboardStats() {
+export const adminGetDashboardStats = cache(async () => {
   await requireAdmin();
 
   const [
@@ -56,4 +57,4 @@ export async function adminGetDashboardStats() {
     masteryPassRatePct,
     pendingReports,
   };
-}
+});

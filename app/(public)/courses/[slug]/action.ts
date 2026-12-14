@@ -7,6 +7,7 @@ import { env } from "@/lib/env";
 import { stripe } from "@/lib/stripe";
 import { ApiResponse } from "@/lib/types";
 import { request } from "@arcjet/next";
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import Stripe from "stripe";
 
@@ -58,40 +59,6 @@ export async function enrollInCourseAction(
       };
     }
 
-    let stripeCustomerId: string;
-
-    const userWithStripeCustomerId = await prisma.user.findUnique({
-      where: {
-        id: user.id,
-      },
-      select: {
-        stripeCustomerId: true,
-      },
-    });
-
-    if (userWithStripeCustomerId?.stripeCustomerId) {
-      stripeCustomerId = userWithStripeCustomerId.stripeCustomerId;
-    } else {
-      const customer = await stripe.customers.create({
-        email: user.email,
-        name: user.name ?? undefined,
-        metadata: {
-          userId: user.id,
-        },
-      });
-
-      stripeCustomerId = customer.id;
-
-      await prisma.user.update({
-        where: {
-          id: user.id,
-        },
-        data: {
-          stripeCustomerId: stripeCustomerId,
-        },
-      });
-    }
-
     const existingEnrollment = await prisma.enrollment.findUnique({
       where: {
         userId_courseId: {
@@ -105,60 +72,118 @@ export async function enrollInCourseAction(
       },
     });
 
-    if (existingEnrollment?.status === "Active") {
-      return {
-        status: "success",
-        message: "You are already enrolled in this course",
-      };
-    }
+    if (course.price <= 0) {
+      if (existingEnrollment?.status !== "Active") {
+        if (existingEnrollment) {
+          await prisma.enrollment.update({
+            where: { id: existingEnrollment.id },
+            data: { amount: 0, status: "Active" },
+          });
+        } else {
+          await prisma.enrollment.create({
+            data: {
+              userId: user.id,
+              courseId: course.id,
+              amount: 0,
+              status: "Active",
+            },
+          });
+        }
+      }
 
-    const amountInCents = course.price * 100;
+      revalidatePath("/dashboard");
+      revalidatePath(`/courses/${course.slug}`);
+      checkoutUrl = `/dashboard/${course.slug}`;
+    } else {
+      let stripeCustomerId: string;
 
-    const enrollment = existingEnrollment
-      ? await prisma.enrollment.update({
-          where: {
-            id: existingEnrollment.id,
-          },
-          data: {
-            amount: amountInCents,
-            status: "Pending",
-          },
-        })
-      : await prisma.enrollment.create({
-          data: {
+      const userWithStripeCustomerId = await prisma.user.findUnique({
+        where: {
+          id: user.id,
+        },
+        select: {
+          stripeCustomerId: true,
+        },
+      });
+
+      if (userWithStripeCustomerId?.stripeCustomerId) {
+        stripeCustomerId = userWithStripeCustomerId.stripeCustomerId;
+      } else {
+        const customer = await stripe.customers.create({
+          email: user.email,
+          name: user.name ?? undefined,
+          metadata: {
             userId: user.id,
-            courseId: course.id,
-            amount: amountInCents,
-            status: "Pending",
           },
         });
 
-    const checkoutSession = await stripe.checkout.sessions.create({
-      customer: stripeCustomerId,
-      line_items: [
-        {
-          price: course.stripePriceId,
-          quantity: 1,
+        stripeCustomerId = customer.id;
+
+        await prisma.user.update({
+          where: {
+            id: user.id,
+          },
+          data: {
+            stripeCustomerId: stripeCustomerId,
+          },
+        });
+      }
+
+      if (existingEnrollment?.status === "Active") {
+        return {
+          status: "success",
+          message: "You are already enrolled in this course",
+        };
+      }
+
+      const amountInCents = course.price * 100;
+
+      const enrollment = existingEnrollment
+        ? await prisma.enrollment.update({
+            where: {
+              id: existingEnrollment.id,
+            },
+            data: {
+              amount: amountInCents,
+              status: "Pending",
+            },
+          })
+        : await prisma.enrollment.create({
+            data: {
+              userId: user.id,
+              courseId: course.id,
+              amount: amountInCents,
+              status: "Pending",
+            },
+          });
+
+      const checkoutSession = await stripe.checkout.sessions.create({
+        customer: stripeCustomerId,
+        line_items: [
+          {
+            price: course.stripePriceId,
+            quantity: 1,
+          },
+        ],
+        mode: "payment",
+        success_url: `${env.BETTER_AUTH_URL}/payment/success`,
+        cancel_url: `${env.BETTER_AUTH_URL}/payment/cancel`,
+        metadata: {
+          userId: user.id,
+          courseId: course.id,
+          enrollmentId: enrollment.id,
         },
-      ],
-      mode: "payment",
-      success_url: `${env.BETTER_AUTH_URL}/payment/success`,
-      cancel_url: `${env.BETTER_AUTH_URL}/payment/cancel`,
-      metadata: {
-        userId: user.id,
-        courseId: course.id,
-        enrollmentId: enrollment.id,
-      },
-    });
+      });
 
-    if (!checkoutSession.url) {
-      return {
-        status: "error",
-        message: "Failed to initialize checkout session",
-      };
+      if (!checkoutSession.url) {
+        return {
+          status: "error",
+          message: "Failed to initialize checkout session",
+        };
+      }
+
+      checkoutUrl = checkoutSession.url;
     }
-
-    checkoutUrl = checkoutSession.url;
   } catch (error) {
     if (error instanceof Stripe.errors.StripeError) {
       return {

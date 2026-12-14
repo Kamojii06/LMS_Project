@@ -95,8 +95,8 @@ export default async function QuizAttemptReviewPage({
               Passed
             </Badge>
           ) : (
-            <Badge variant={attempt.failedCritical ? "destructive" : "secondary"}>
-              {attempt.failedCritical ? "Failed (Critical)" : "Try Again"}
+            <Badge variant="destructive">
+              {attempt.failedCritical ? "Failed (Critical)" : "Failed"}
             </Badge>
           )}
         </CardHeader>

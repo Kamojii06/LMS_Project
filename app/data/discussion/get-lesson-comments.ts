@@ -2,17 +2,32 @@ import "server-only";
 
 import { prisma } from "@/lib/db";
 
-export async function getLessonComments(lessonId: string) {
-  const comments = await prisma.lessonComment.findMany({
+export interface LessonCommentItem {
+  id: string;
+  content: string;
+  createdAt: string;
+  user: {
+    id: string;
+    name: string;
+    image: string | null;
+    role: string | null;
+  };
+  replies: LessonCommentItem[];
+}
+
+export async function getLessonComments(
+  lessonId: string
+): Promise<LessonCommentItem[]> {
+  const rows = await prisma.lessonComment.findMany({
     where: {
       lessonId,
-      parentId: null,
       isHidden: false,
     },
-    orderBy: { createdAt: "desc" },
+    orderBy: { createdAt: "asc" },
     select: {
       id: true,
       content: true,
+      parentId: true,
       createdAt: true,
       User: {
         select: {
@@ -23,51 +38,36 @@ export async function getLessonComments(lessonId: string) {
           role: true,
         },
       },
-      replies: {
-        where: { isHidden: false },
-        orderBy: { createdAt: "asc" },
-        select: {
-          id: true,
-          content: true,
-          createdAt: true,
-          User: {
-            select: {
-              id: true,
-              name: true,
-              email: true,
-              image: true,
-              role: true,
-            },
-          },
-        },
-      },
     },
   });
 
-  return comments.map((c) => ({
-    id: c.id,
-    content: c.content,
-    createdAt: c.createdAt.toISOString(),
-    user: {
-      id: c.User.id,
-      name: c.User.name || c.User.email.split("@")[0] || "User",
-      image: c.User.image,
-      role: c.User.role,
-    },
-    replies: c.replies.map((r) => ({
-      id: r.id,
-      content: r.content,
-      createdAt: r.createdAt.toISOString(),
+  const nodeMap = new Map<string, LessonCommentItem>();
+  for (const row of rows) {
+    nodeMap.set(row.id, {
+      id: row.id,
+      content: row.content,
+      createdAt: row.createdAt.toISOString(),
       user: {
-        id: r.User.id,
-        name: r.User.name || r.User.email.split("@")[0] || "User",
-        image: r.User.image,
-        role: r.User.role,
+        id: row.User.id,
+        name: row.User.name || row.User.email.split("@")[0] || "User",
+        image: row.User.image,
+        role: row.User.role,
       },
-    })),
-  }));
-}
+      replies: [],
+    });
+  }
 
-export type LessonCommentItem = Awaited<
-  ReturnType<typeof getLessonComments>
->[number];
+  const roots: LessonCommentItem[] = [];
+  for (const row of rows) {
+    const node = nodeMap.get(row.id);
+    if (!node) continue;
+    if (row.parentId && nodeMap.has(row.parentId)) {
+      nodeMap.get(row.parentId)!.replies.push(node);
+    } else if (!row.parentId) {
+      roots.push(node);
+    }
+  }
+
+  // Keep newest top-level discussions at top while keeping replies chronological
+  return roots.reverse();
+}
