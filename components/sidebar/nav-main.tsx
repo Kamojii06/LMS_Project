@@ -23,9 +23,9 @@ export function NavMain({
   const pathname = usePathname()
   return (
     <SidebarGroup>
-      <SidebarGroupContent className="flex flex-col gap-2">
+      <SidebarGroupContent className="flex flex-col gap-1.5">
         {pathname.startsWith("/admin") && (
-          <SidebarMenu>
+          <SidebarMenu className="gap-1.5">
             <SidebarMenuItem className="flex items-center gap-2">
               <SidebarMenuButton
                 tooltip="Quick Create"
@@ -38,7 +38,7 @@ export function NavMain({
             </SidebarMenuItem>
           </SidebarMenu>
         )}
-        <SidebarMenu>
+        <SidebarMenu className="gap-1.5">
           {items.map((item) => (
             <SidebarMenuItem key={item.title}>
               <SidebarMenuButton

@@ -27,7 +27,7 @@ function EnrolledCourseCard({ course }: { course: EnrolledCourseType }) {
     totalLessons > 0 && completedLessons === totalLessons;
 
   return (
-    <Card className="group relative py-0 gap-0">
+    <Card className="group relative py-0 gap-0 h-full">
       {isCourseCompleted ? (
         <Badge className="absolute top-2 right-2 z-10 bg-emerald-600 text-white hover:bg-emerald-600">
           <CheckCircle2 className="size-3 mr-1" />
@@ -57,42 +57,44 @@ function EnrolledCourseCard({ course }: { course: EnrolledCourseType }) {
           {course.smallDescription}
         </p>
 
-        <div className="mt-4 flex items-center gap-x-5">
-          <div className="flex items-center gap-x-2">
-            <TimerIcon className="size-6 p-1 rounded-md text-primary bg-primary/10" />
-            <p className="text-sm text-muted-foreground">{course.duration}h</p>
+        <div className="mt-auto pt-4 space-y-4">
+          <div className="flex items-center gap-x-5">
+            <div className="flex items-center gap-x-2">
+              <TimerIcon className="size-6 p-1 rounded-md text-primary bg-primary/10" />
+              <p className="text-sm text-muted-foreground">{course.duration}h</p>
+            </div>
+            <div className="flex items-center gap-x-2">
+              <BookOpen className="size-6 p-1 rounded-md text-primary bg-primary/10" />
+              <p className="text-sm text-muted-foreground">
+                {totalLessons} {totalLessons === 1 ? "Lesson" : "Lessons"}
+              </p>
+            </div>
           </div>
-          <div className="flex items-center gap-x-2">
-            <BookOpen className="size-6 p-1 rounded-md text-primary bg-primary/10" />
-            <p className="text-sm text-muted-foreground">
-              {totalLessons} {totalLessons === 1 ? "Lesson" : "Lessons"}
-            </p>
-          </div>
-        </div>
 
-        <div className="mt-4 space-y-1.5">
-          <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>
-              {completedLessons}/{totalLessons} lessons
-            </span>
-            <span className="font-medium text-foreground">
-              {progressPercent}%
-            </span>
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-xs text-muted-foreground">
+              <span>
+                {completedLessons}/{totalLessons} lessons
+              </span>
+              <span className="font-medium text-foreground">
+                {progressPercent}%
+              </span>
+            </div>
+            <Progress value={progressPercent} className="h-1.5" />
           </div>
-          <Progress value={progressPercent} className="h-1.5" />
-        </div>
 
-        <Link
-          href={`/dashboard/${course.slug}`}
-          className={buttonVariants({ className: "w-full mt-4" })}
-        >
-          <PlayCircle className="size-4 mr-1" />
-          {isCourseCompleted
-            ? "Review Course"
-            : completedLessons > 0
-            ? "Continue Learning"
-            : "Start Course"}
-        </Link>
+          <Link
+            href={`/dashboard/${course.slug}`}
+            className={buttonVariants({ className: "w-full" })}
+          >
+            <PlayCircle className="size-4 mr-1" />
+            {isCourseCompleted
+              ? "Review Course"
+              : completedLessons > 0
+              ? "Continue Learning"
+              : "Start Course"}
+          </Link>
+        </div>
       </CardContent>
     </Card>
   );

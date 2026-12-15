@@ -25,22 +25,57 @@ goto readdesc
 
 echo.
 echo [1/2] Committing and pushing Admin Submodule (Private Repo)...
-cd app\admin
+pushd app\admin
+if errorlevel 1 goto fail
+
 git add .
-git commit -F "%msgfile%"
-git push origin main
-cd ..\..
+git diff --cached --quiet
+if errorlevel 1 (
+    git commit -F "%msgfile%"
+    if errorlevel 1 (
+        popd
+        goto fail
+    )
+)
+
+git checkout -B main >nul 2>&1
+git push origin HEAD:main
+if errorlevel 1 (
+    echo [ERROR] Failed to push app/admin to origin/main! Aborting root push so Vercel stays in sync.
+    popd
+    goto fail
+)
+popd
 
 echo.
 echo [2/2] Committing and pushing Main Repository (Public Repo)...
 git add .
-git commit -F "%msgfile%"
-git push origin main
+git diff --cached --quiet
+if errorlevel 1 (
+    git commit -F "%msgfile%"
+    if errorlevel 1 goto fail
+)
 
-del "%msgfile%"
+git push origin HEAD:main
+if errorlevel 1 (
+    echo [ERROR] Failed to push root repository to origin/main!
+    goto fail
+)
+
+if exist "%msgfile%" del "%msgfile%"
 
 echo.
 echo ==========================================
 echo    SUCCESS! ALL CHANGES HAVE BEEN PUSHED.
 echo ==========================================
 pause
+exit /b 0
+
+:fail
+if exist "%msgfile%" del "%msgfile%"
+echo.
+echo ==========================================
+echo    ABORTED DUE TO GIT ERROR ABOVE.
+echo ==========================================
+pause
+exit /b 1

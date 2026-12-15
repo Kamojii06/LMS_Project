@@ -16,7 +16,7 @@ export function PublicCourseCard({ data }: iAppProps) {
   const thumbnailUrl = useConstructUrl(data.fileKey);
 
   return (
-    <Card className="group relative py-0 gap-0">
+    <Card className="group relative py-0 gap-0 h-full">
       {data.price === 0 && (
         <Badge className="absolute top-2 left-2 z-10 bg-emerald-600 text-white hover:bg-emerald-600">
           Free
@@ -44,23 +44,25 @@ export function PublicCourseCard({ data }: iAppProps) {
           {data.smallDescription}
         </p>
 
-        <div className="mt-4 flex items-center gap-x-5">
-          <div className="flex items-center gap-x-2">
-            <TimerIcon className="size-6 p-1 rounded-md text-primary bg-primary/10" />
-            <p className="text-sm text-muted-foreground">{data.duration}h</p>
+        <div className="mt-auto pt-4 space-y-4">
+          <div className="flex items-center gap-x-5">
+            <div className="flex items-center gap-x-2">
+              <TimerIcon className="size-6 p-1 rounded-md text-primary bg-primary/10" />
+              <p className="text-sm text-muted-foreground">{data.duration}h</p>
+            </div>
+            <div className="flex items-center gap-x-2">
+              <SchoolIcon className="size-6 p-1 rounded-md text-primary bg-primary/10" />
+              <p className="text-sm text-muted-foreground">{data.category}</p>
+            </div>
           </div>
-          <div className="flex items-center gap-x-2">
-            <SchoolIcon className="size-6 p-1 rounded-md text-primary bg-primary/10" />
-            <p className="text-sm text-muted-foreground">{data.category}</p>
-          </div>
-        </div>
 
-        <Link
-          href={`/courses/${data.slug}`}
-          className={buttonVariants({ className: "w-full mt-auto pt-0 mt-4" })}
-        >
-          Learn More
-        </Link>
+          <Link
+            href={`/courses/${data.slug}`}
+            className={buttonVariants({ className: "w-full" })}
+          >
+            Learn More
+          </Link>
+        </div>
       </CardContent>
     </Card>
   );
@@ -68,7 +70,7 @@ export function PublicCourseCard({ data }: iAppProps) {
 
 export function PublicCourseCardSkeleton() {
   return (
-    <Card className="group relative py-0 gap-0">
+    <Card className="group relative py-0 gap-0 h-full">
       <div className="absolute top-2 right-2 z-10 flex items-center gap-x-2">
         <Skeleton className="h-6 w-20 rounded-full" />
       </div>
