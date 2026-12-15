@@ -5,7 +5,10 @@ import {
   computeQuizUnlockStatus,
   computeRequiredCorrectCount,
   computeTopologicalTiers,
+  DEMO_HANDWRITING_IMPORT_SAMPLE,
+  DEMO_MIXED_IMPORT_SAMPLE,
   DEMO_QUIZLET_IMPORT_SAMPLE,
+  DEMO_TEXT_INPUT_IMPORT_SAMPLE,
   evaluateAdaptiveTransition,
   evaluateHandwritingRecognition,
   hasPrerequisiteCycle,
@@ -51,6 +54,93 @@ assert.equal(jsonParsed.questions.length, 2);
 assert.equal(jsonParsed.questions[0].isCritical, true);
 assert.equal(jsonParsed.questions[1].questionType, "HANDWRITING");
 assert.equal(jsonParsed.questions[1].isCritical, true);
+
+const mixedParsed = parseBulkQuizQuestions(DEMO_MIXED_IMPORT_SAMPLE, "Medium");
+assert.equal(mixedParsed.errors.length, 0);
+assert.equal(mixedParsed.questions.length, 6);
+assert.equal(
+  mixedParsed.questions.filter((q) => q.questionType === "MULTIPLE_CHOICE").length,
+  2
+);
+assert.equal(
+  mixedParsed.questions.filter((q) => q.questionType === "HANDWRITING").length,
+  2
+);
+assert.equal(
+  mixedParsed.questions.filter((q) => q.questionType === "TEXT_INPUT").length,
+  2
+);
+assert.equal(mixedParsed.questions[3].isCritical, true);
+assert.equal(mixedParsed.questions[3].correctAnswer, "先生");
+assert.equal(mixedParsed.questions[4].correctAnswer, "101|0101");
+assert.equal(mixedParsed.questions[5].isCritical, true);
+
+const hwDefaultParsed = parseBulkQuizQuestions(
+  DEMO_HANDWRITING_IMPORT_SAMPLE,
+  "Medium",
+  "HANDWRITING"
+);
+assert.equal(hwDefaultParsed.errors.length, 0);
+assert.equal(hwDefaultParsed.questions.length, 4);
+assert.equal(
+  hwDefaultParsed.questions.every((q) => q.questionType === "HANDWRITING"),
+  true
+);
+assert.equal(hwDefaultParsed.questions[1].isCritical, true);
+
+const txtDefaultParsed = parseBulkQuizQuestions(
+  DEMO_TEXT_INPUT_IMPORT_SAMPLE,
+  "Medium",
+  "TEXT_INPUT"
+);
+assert.equal(txtDefaultParsed.errors.length, 0);
+assert.equal(txtDefaultParsed.questions.length, 4);
+assert.equal(
+  txtDefaultParsed.questions.every((q) => q.questionType === "TEXT_INPUT"),
+  true
+);
+assert.equal(txtDefaultParsed.questions[1].correctAnswer, "Central Processing Unit|central processing unit");
+
+const aliasAndAutoDetect = parseBulkQuizQuestions(
+  `[Kanji] 「やま」を見る
+Kanji: 山
+
+[Handwritting] 「かわ」を泳ぐ
+Target: 川
+
+[Input] Capital of Japan?
+Answer: Tokyo
+
+No tag MCQ fallback?
+A. Yes
+*B. Auto-detected
+C. No
+D. Maybe`,
+  "Medium",
+  "HANDWRITING"
+);
+assert.equal(aliasAndAutoDetect.errors.length, 0);
+assert.equal(aliasAndAutoDetect.questions.length, 4);
+assert.equal(aliasAndAutoDetect.questions[0].questionType, "HANDWRITING");
+assert.equal(aliasAndAutoDetect.questions[1].questionType, "HANDWRITING");
+assert.equal(aliasAndAutoDetect.questions[2].questionType, "TEXT_INPUT");
+assert.equal(aliasAndAutoDetect.questions[3].questionType, "MULTIPLE_CHOICE");
+assert.equal(aliasAndAutoDetect.questions[3].correctAnswer, "B");
+
+const jsonInheritType = parseBulkQuizQuestions(
+  JSON.stringify([
+    {
+      questionText: "Type the greeting",
+      correctAnswer: "こんにちは|konnichiwa",
+      difficulty: "Easy",
+    },
+  ]),
+  "Medium",
+  "TEXT_INPUT"
+);
+assert.equal(jsonInheritType.errors.length, 0);
+assert.equal(jsonInheritType.questions.length, 1);
+assert.equal(jsonInheritType.questions[0].questionType, "TEXT_INPUT");
 
 console.log("2. Testing Adaptive Percentage Quotas & Question Sampling...");
 const pool = parsed.questions.map((q, idx) => ({ id: `q-${idx}`, ...q }));

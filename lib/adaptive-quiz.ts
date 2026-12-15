@@ -761,9 +761,46 @@ export interface ParsedBulkQuestion {
   difficulty: QuizDifficultyLevel;
 }
 
+function normalizeBulkQuestionType(
+  raw: unknown,
+  fallback: QuestionType = "MULTIPLE_CHOICE"
+): QuestionType {
+  const normalized = String(raw ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_-]+/g, "_");
+  if (!normalized) return fallback;
+  if (
+    normalized === "handwriting" ||
+    normalized === "handwritting" ||
+    normalized === "write" ||
+    normalized === "kanji"
+  ) {
+    return "HANDWRITING";
+  }
+  if (
+    normalized === "text_input" ||
+    normalized === "textinput" ||
+    normalized === "input" ||
+    normalized === "text"
+  ) {
+    return "TEXT_INPUT";
+  }
+  if (
+    normalized === "multiple_choice" ||
+    normalized === "multiplechoice" ||
+    normalized === "mcq" ||
+    normalized === "choice"
+  ) {
+    return "MULTIPLE_CHOICE";
+  }
+  return fallback;
+}
+
 export function parseBulkQuizQuestions(
   rawText: string,
-  defaultDifficulty: QuizDifficultyLevel = "Medium"
+  defaultDifficulty: QuizDifficultyLevel = "Medium",
+  defaultQuestionType: QuestionType = "MULTIPLE_CHOICE"
 ): { questions: ParsedBulkQuestion[]; errors: string[] } {
   const trimmed = rawText.trim();
   if (!trimmed) {
@@ -781,12 +818,10 @@ export function parseBulkQuizQuestions(
 
       parsed.forEach((item, idx) => {
         const qText = String(item?.questionText ?? "").trim();
-        const qTypeRaw = String(item?.questionType ?? "MULTIPLE_CHOICE").trim();
-        const qType: QuestionType = QUESTION_TYPES.includes(
-          qTypeRaw as QuestionType
-        )
-          ? (qTypeRaw as QuestionType)
-          : "MULTIPLE_CHOICE";
+        const qType = normalizeBulkQuestionType(
+          item?.questionType,
+          defaultQuestionType
+        );
         const opts = normalizeQuizOptions(item?.options);
         const ansRaw = String(item?.correctAnswer ?? "").trim();
         const isCritical = Boolean(item?.isCritical);
@@ -850,10 +885,11 @@ export function parseBulkQuizQuestions(
 
   const optionLineRegex = /^(\*)?\s*\(?([ABCD])\)?(\*)?\s*[.):\-]\s*(.+)$/i;
   const parenOptionLineRegex = /^(\*)?\s*\(([ABCD])\)\s+(.+)$/i;
-  const answerMetaRegex = /^(?:Answer|Correct(?:\s+Answer)?|Đáp\s*án)\s*[:=]\s*(.+)$/i;
+  const answerMetaRegex =
+    /^(?:Answer|Correct(?:\s+Answer)?|Target|Kanji|Đáp\s*án)\s*[:=]\s*(.+)$/i;
   const explanationMetaRegex = /^(?:Explanation|Explain|Note|Giải\s*thích)\s*[:=]\s*(.+)$/i;
   const explicitQuestionHeaderRegex =
-    /^(?:\[(?:Easy|Medium|Hard|Handwriting|Write|Input|Text|Critical|Knockout)\]|(?:Q|Question|Câu|Bài)\s*\d*\s*[:.)]|\d+\s*[:.)])/i;
+    /^(?:\[(?:Easy|Medium|Hard|Handwriting|Handwritting|Write|Kanji|Text[\s_-]?Input|Input|Text|Multiple[\s_-]?Choice|MCQ|Choice|Critical|Knockout)\]|(?:Q|Question|Câu|Bài)\s*\d*\s*[:.)]|\d+\s*[:.)])/i;
 
   const isOptionOrMetaLine = (line: string) =>
     optionLineRegex.test(line) ||
@@ -918,10 +954,11 @@ export function parseBulkQuizQuestions(
 
     let questionLine = lines.slice(0, bodyStartIndex).join("\n").trim();
     let difficulty: QuizDifficultyLevel = defaultDifficulty;
-    let questionType: QuestionType = "MULTIPLE_CHOICE";
+    let questionType: QuestionType = defaultQuestionType;
+    let hasExplicitTypeTag = false;
     let isCritical = false;
 
-    // Parse leading tags like [Easy], [Handwriting], [Input], [Critical]
+    // Parse leading tags like [Easy], [Handwriting], [Text Input], [MCQ], [Critical]
     let tagMatched = true;
     while (tagMatched) {
       tagMatched = false;
@@ -939,14 +976,11 @@ export function parseBulkQuizQuestions(
       }
 
       const typeMatch = questionLine.match(
-        /^\[(Handwriting|Write|Input|Text)\]\s*([\s\S]+)$/i
+        /^\[(Handwriting|Handwritting|Write|Kanji|Text[\s_-]?Input|Input|Text|Multiple[\s_-]?Choice|MCQ|Choice)\]\s*([\s\S]+)$/i
       );
       if (typeMatch) {
-        const tagLower = typeMatch[1].toLowerCase();
-        questionType =
-          tagLower === "handwriting" || tagLower === "write"
-            ? "HANDWRITING"
-            : "TEXT_INPUT";
+        questionType = normalizeBulkQuestionType(typeMatch[1], defaultQuestionType);
+        hasExplicitTypeTag = true;
         questionLine = typeMatch[2].trim();
         tagMatched = true;
         continue;
@@ -963,6 +997,15 @@ export function parseBulkQuizQuestions(
     questionLine = questionLine
       .replace(/^((?:Q|Question|Câu|Bài)\s*\d*[:.)]\s*|\d+[:.)]\s*)/i, "")
       .trim();
+
+    if (!hasExplicitTypeTag && questionType !== "MULTIPLE_CHOICE") {
+      const hasMcqOptions = lines
+        .slice(bodyStartIndex)
+        .some((line) => optionLineRegex.test(line) || parenOptionLineRegex.test(line));
+      if (hasMcqOptions) {
+        questionType = "MULTIPLE_CHOICE";
+      }
+    }
 
     if (questionType !== "MULTIPLE_CHOICE") {
       let targetAnswer = "";
@@ -1169,6 +1212,68 @@ B. O(log n)
 *C. O(n)
 D. O(n^2)
 Explanation: Merging two sorted halves requires a temporary buffer proportional to n elements (plus O(log n) recursion stack), totaling O(n).`;
+
+export const DEMO_HANDWRITING_IMPORT_SAMPLE = `[Easy] 「にほん」がすきです。
+Answer: 日本
+Explanation: 「にほん」 means Japan and is written in Kanji as 日本.
+
+[Easy][Critical] 「みず」をのみます。
+Answer: 水
+Explanation: 「みず」 (water) corresponds to the Kanji 水.
+
+[Medium] まいにち「がっこう」へいきます。
+Answer: 学校
+Explanation: 「がっこう」 (school) is written as 学校.
+
+[Hard] 「としょかん」でほんをよみます。
+Answer: 図書館
+Explanation: 「としょかん」 (library) consists of three Kanji: 図書館.`;
+
+export const DEMO_TEXT_INPUT_IMPORT_SAMPLE = `[Easy] What is the HTTP status code for "Not Found"?
+Answer: 404
+Explanation: Status code 404 indicates that the requested resource could not be found on the server.
+
+[Easy][Critical] What does the acronym CPU stand for?
+Answer: Central Processing Unit|central processing unit
+Explanation: Multiple accepted variants can be separated by "|".
+
+[Medium] Which command initializes a new Git repository in the current folder?
+Answer: git init
+Explanation: "git init" creates a new .git directory in the working tree.
+
+[Hard] In Big-O notation, what is the average lookup time complexity in a Hash Table?
+Answer: O(1)|O(1) time
+Explanation: Direct bucket hashing gives constant O(1) expected lookup time.`;
+
+export const DEMO_MIXED_IMPORT_SAMPLE = `[Easy][MCQ] Which keyword declares a block-scoped constant in JavaScript?
+A. var
+B. let
+*C. const
+D. static
+Explanation: "const" declares a block-scoped read-only reference.
+
+[Medium][MCQ] Which data structure operates in FIFO order?
+A. Stack
+*B. Queue
+C. Binary Heap
+D. Trie
+Explanation: A Queue removes elements in the order they were added (First In, First Out).
+
+[Easy][Handwriting] 「やま」にのぼります。
+Answer: 山
+Explanation: 「やま」 (mountain) is written as 山.
+
+[Hard][Handwriting][Critical] 「せんせい」にしつもんします。
+Answer: 先生
+Explanation: 「せんせい」 (teacher) is written in Kanji as 先生.
+
+[Easy][Text Input] What is the binary representation of decimal 5?
+Answer: 101|0101
+Explanation: 5 = 4 + 1 = 101 in base 2.
+
+[Medium][Text Input][Critical] Which SQL clause filters grouped aggregate results?
+Answer: HAVING|having
+Explanation: HAVING filters groups created by GROUP BY, whereas WHERE filters individual rows.`;
 
 export interface AdaptiveQuizNode {
   id: string;
