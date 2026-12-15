@@ -24,6 +24,16 @@ import {
 import { ChangeEvent, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "../ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "../ui/dialog";
+import { Input } from "../ui/input";
+import { Label } from "../ui/label";
 import { Toggle } from "../ui/toggle";
 import {
   Tooltip,
@@ -31,6 +41,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "../ui/tooltip";
+import { transformFuriganaInDoc } from "./furigana-extension";
 import { uploadRichTextImage } from "./image-extension";
 
 interface iAppProps {
@@ -40,9 +51,54 @@ interface iAppProps {
 export function Menubar({ editor }: iAppProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [uploadingImage, setUploadingImage] = useState(false);
+  const [furiganaModalOpen, setFuriganaModalOpen] = useState(false);
+  const [kanjiText, setKanjiText] = useState("");
+  const [readingText, setReadingText] = useState("");
 
   if (!editor) {
     return null;
+  }
+
+  function openFuriganaModal() {
+    if (!editor) return;
+    const { from, to } = editor.state.selection;
+    const selected =
+      from !== to ? editor.state.doc.textBetween(from, to, "").trim() : "";
+    setKanjiText(selected);
+    setReadingText("");
+    setFuriganaModalOpen(true);
+  }
+
+  function handleInsertFurigana() {
+    if (!editor) return;
+    const kanji = kanjiText.trim();
+    const reading = readingText.trim();
+    if (!kanji || !reading) {
+      toast.error("Please enter both Kanji and Furigana reading");
+      return;
+    }
+
+    editor
+      .chain()
+      .focus()
+      .insertContent({
+        type: "furigana",
+        attrs: { kanji, reading },
+      })
+      .run();
+    setFuriganaModalOpen(false);
+  }
+
+  function handleConvertAllFurigana() {
+    if (!editor) return;
+    const { doc, convertedCount } = transformFuriganaInDoc(editor.getJSON());
+    if (convertedCount === 0) {
+      toast.info("No 漢字（かな） patterns found to convert");
+      return;
+    }
+    editor.commands.setContent(doc, { emitUpdate: true });
+    toast.success(`Converted ${convertedCount} Furigana item(s)`);
+    setFuriganaModalOpen(false);
   }
 
   async function handleImageSelected(e: ChangeEvent<HTMLInputElement>) {
@@ -348,6 +404,26 @@ export function Menubar({ editor }: iAppProps) {
             </TooltipTrigger>
             <TooltipContent>Insert Image</TooltipContent>
           </Tooltip>
+
+          <Tooltip>
+            <TooltipTrigger render={<span />}>
+              <Button
+                size="sm"
+                variant="ghost"
+                type="button"
+                onClick={openFuriganaModal}
+                className="px-2"
+              >
+                <ruby className="text-xs font-medium leading-none">
+                  漢
+                  <rp>(</rp>
+                  <rt className="text-[8px] font-normal">ふ</rt>
+                  <rp>)</rp>
+                </ruby>
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Insert Furigana (漢字（かな）)</TooltipContent>
+          </Tooltip>
         </div>
 
         <div className="w-px h-6 bg-border mx-2" />
@@ -384,6 +460,77 @@ export function Menubar({ editor }: iAppProps) {
           </Tooltip>
         </div>
       </TooltipProvider>
+
+      <Dialog open={furiganaModalOpen} onOpenChange={setFuriganaModalOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Insert Furigana</DialogTitle>
+            <DialogDescription>
+              Type{" "}
+              <code className="rounded bg-muted px-1 py-0.5 text-foreground font-mono text-xs">
+                日本（にほん）
+              </code>{" "}
+              or{" "}
+              <code className="rounded bg-muted px-1 py-0.5 text-foreground font-mono text-xs">
+                日本語{"{にほんご}"}
+              </code>{" "}
+              directly while writing, or insert below.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3 py-1">
+            <div className="space-y-1.5">
+              <Label htmlFor="furi-kanji">Kanji</Label>
+              <Input
+                id="furi-kanji"
+                placeholder="e.g. 日本語"
+                value={kanjiText}
+                onChange={(e) => setKanjiText(e.target.value)}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="furi-reading">Furigana (Reading)</Label>
+              <Input
+                id="furi-reading"
+                placeholder="e.g. にほんご"
+                value={readingText}
+                onChange={(e) => setReadingText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing) return;
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    handleInsertFurigana();
+                  }
+                }}
+              />
+            </div>
+          </div>
+
+          <DialogFooter className="sm:justify-between">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={handleConvertAllFurigana}
+            >
+              Convert all 漢字（かな）
+            </Button>
+
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setFuriganaModalOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button type="button" onClick={handleInsertFurigana}>
+                Insert
+              </Button>
+            </div>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

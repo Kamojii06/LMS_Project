@@ -6,6 +6,7 @@ import { type JSONContent } from "@tiptap/react";
 import { StarterKit } from "@tiptap/starter-kit";
 import parse from "html-react-parser";
 import { useMemo } from "react";
+import { Furigana, transformFuriganaInDoc } from "./furigana-extension";
 import { RichTextImage } from "./image-extension";
 
 function normalizeContent(
@@ -40,12 +41,14 @@ export function RenderDescription({
   json: JSONContent | string | null | undefined;
 }) {
   const output = useMemo(() => {
-    const doc = normalizeContent(json);
-    if (!doc) return "";
+    const rawDoc = normalizeContent(json);
+    if (!rawDoc) return "";
+    const { doc } = transformFuriganaInDoc(rawDoc);
     try {
       return generateHTML(doc, [
         StarterKit,
         RichTextImage,
+        Furigana,
         TextAlign.configure({
           types: ["heading", "paragraph"],
         }),

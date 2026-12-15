@@ -16,6 +16,7 @@ import {
   isTextAnswerCorrect,
   normalizeAttemptAnswers,
   parseBulkQuizQuestions,
+  parseFuriganaParts,
   parsePromptSegments,
   resolveActiveDifficulty,
   sampleAdaptiveQuestions,
@@ -329,6 +330,78 @@ assert.equal(computeTopologicalTiers([{ id: "q2", prerequisiteIds: ["q1"] }, { i
 assert.equal(normalizeAttemptAnswers([]).length, 0);
 assert.deepEqual(splitTargetCharacters("日本語"), ["日", "本", "語"]);
 assert.equal(isTextAnswerCorrect(" にほんご ", "にほんご"), true);
+assert.equal(isTextAnswerCorrect("http", "HTTP"), true);
+assert.equal(
+  isTextAnswerCorrect("hypertext transfer protocol", "HyperText Transfer Protocol|HTTP"),
+  true
+);
+assert.equal(
+  isTextAnswerCorrect("hTtP", "HyperText Transfer Protocol|HTTP"),
+  true
+);
+assert.equal(
+  isTextAnswerCorrect("  hypertext   transfer   protocol  ", "HyperText Transfer Protocol|HTTP"),
+  true
+);
+assert.equal(isTextAnswerCorrect("việt nam", "Việt Nam"), true);
+assert.equal(isTextAnswerCorrect("đúng rồi", "ĐÚNG RỒI"), true);
+assert.equal(
+  isTextAnswerCorrect("https", "HyperText Transfer Protocol|HTTP"),
+  false
+);
+
+const furi1 = parseFuriganaParts("待（ま）った");
+assert.deepEqual(furi1, [
+  { text: "待", reading: "ま" },
+  { text: "った" },
+]);
+
+const furi2 = parseFuriganaParts(
+  "日本（にほん）に来（き）たばかりで、まだ日本語（にほんご）がうまく話（はな）せない。"
+);
+assert.deepEqual(
+  furi2.filter((p) => p.reading),
+  [
+    { text: "日本", reading: "にほん" },
+    { text: "来", reading: "き" },
+    { text: "日本語", reading: "にほんご" },
+    { text: "話", reading: "はな" },
+  ]
+);
+
+const furi3 = parseFuriganaParts(
+  "山下（やました）さんには、生（う）まれたばかりの赤（あか）ちゃんがいる。"
+);
+assert.deepEqual(
+  furi3.filter((p) => p.reading),
+  [
+    { text: "山下", reading: "やました" },
+    { text: "生", reading: "う" },
+    { text: "赤", reading: "あか" },
+  ]
+);
+
+assert.deepEqual(parseFuriganaParts("日本語{にほんご}"), [
+  { text: "日本語", reading: "にほんご" },
+]);
+assert.deepEqual(parseFuriganaParts("待 （ま）った"), [
+  { text: "待", reading: "ま" },
+  { text: "った" },
+]);
+
+for (const nonFuri of [
+  "Cấu trúc (接続):",
+  "Ví dụ (例文):",
+  "(Vừa mới...)",
+  "{-1, 0, 1}",
+]) {
+  const parts = parseFuriganaParts(nonFuri);
+  assert.equal(
+    parts.some((p) => Boolean(p.reading)),
+    false,
+    `Expected no furigana in: ${nonFuri}`
+  );
+}
 
 const segs = parsePromptSegments("「にほんご」がすきです。");
 assert.equal(segs[0].highlighted, true);

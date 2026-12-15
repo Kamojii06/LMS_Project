@@ -4,6 +4,7 @@ import TextAlign from "@tiptap/extension-text-align";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { toast } from "sonner";
+import { Furigana } from "./furigana-extension";
 import { RichTextImage, uploadRichTextImage } from "./image-extension";
 import { Menubar } from "./Menubar";
 
@@ -17,6 +18,7 @@ export function RichTextEditor({ field }: { field: RichTextEditorField }) {
     extensions: [
       StarterKit,
       RichTextImage,
+      Furigana,
       TextAlign.configure({
         types: ["heading", "paragraph"],
       }),
@@ -91,7 +93,8 @@ export function RichTextEditor({ field }: { field: RichTextEditorField }) {
       const jsonStr = JSON.stringify(editor.getJSON());
       const hasText = editor.getText().trim().length > 0;
       const hasImage = jsonStr.includes('"type":"image"');
-      field.onChange(!hasText && !hasImage ? "" : jsonStr);
+      const hasFurigana = jsonStr.includes('"type":"furigana"');
+      field.onChange(!hasText && !hasImage && !hasFurigana ? "" : jsonStr);
     },
     content: (() => {
       if (!field.value) return "";

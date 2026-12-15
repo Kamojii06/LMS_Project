@@ -56,12 +56,48 @@ export function parsePromptSegments(prompt: string): PromptSegment[] {
   return segments.length > 0 ? segments : [{ text: prompt, highlighted: false }];
 }
 
+export interface FuriganaPart {
+  text: string;
+  reading?: string;
+}
+
+export const FURIGANA_PATTERN =
+  /([\u4E00-\u9FFF\u3400-\u4DBF々ヶ]+)(?:[ \u3000]?[（(]([\u3040-\u309F\u30A0-\u30FFー・]+)[）)]|\{([^\{\}\r\n]{1,30})\})/g;
+
+export function parseFuriganaParts(text: string): FuriganaPart[] {
+  if (!text) return [];
+  const regex = new RegExp(FURIGANA_PATTERN.source, "g");
+  const parts: FuriganaPart[] = [];
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = regex.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      parts.push({ text: text.slice(lastIndex, match.index) });
+    }
+    const base = match[1];
+    const reading = (match[2] ?? match[3] ?? "").trim();
+    if (reading) {
+      parts.push({ text: base, reading });
+    } else {
+      parts.push({ text: match[0] });
+    }
+    lastIndex = regex.lastIndex;
+  }
+
+  if (lastIndex < text.length) {
+    parts.push({ text: text.slice(lastIndex) });
+  }
+
+  return parts.length > 0 ? parts : [{ text }];
+}
+
 export function splitTargetCharacters(answer: string): string[] {
   return Array.from(answer.normalize("NFKC").replace(/\s+/g, ""));
 }
 
 export function normalizeTextAnswer(text: string): string {
-  return text.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
+  return text.normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase();
 }
 
 export function isTextAnswerCorrect(
@@ -69,13 +105,22 @@ export function isTextAnswerCorrect(
   expected: string
 ): boolean {
   const normSub = normalizeTextAnswer(submitted);
-  const normExp = normalizeTextAnswer(expected);
-  if (!normSub || !normExp) return false;
-  if (normSub === normExp) return true;
-  // For CJK / Kana strings, ignore spaces between characters
+  if (!normSub || !expected) return false;
+
+  const variants = expected
+    .split(/[|｜]/)
+    .map((v) => normalizeTextAnswer(v))
+    .filter(Boolean);
+
+  if (variants.length === 0) return false;
+
   const compactSub = normSub.replace(/\s+/g, "");
-  const compactExp = normExp.replace(/\s+/g, "");
-  return compactSub === compactExp && /[^\x00-\x7F]/.test(compactExp);
+  return variants.some((normExp) => {
+    if (normSub === normExp) return true;
+    // For CJK / Kana strings, ignore spaces between characters
+    const compactExp = normExp.replace(/\s+/g, "");
+    return compactSub === compactExp && /[^\x00-\x7F]/.test(compactExp);
+  });
 }
 
 const LOOKALIKE_CHAR_GROUPS: string[][] = [

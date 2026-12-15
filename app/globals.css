@@ -246,3 +246,24 @@ body {
     opacity: 0.75;
   }
 }
+
+ruby,
+ruby.furigana-ruby {
+  ruby-position: over;
+  ruby-align: center;
+}
+
+ruby rt {
+  font-size: 0.6em;
+  line-height: 1.2;
+  font-weight: 400;
+  color: var(--muted-foreground);
+  user-select: none;
+}
+
+.prose p:has(ruby),
+.prose li:has(ruby),
+.tiptap p:has(ruby),
+.tiptap li:has(ruby) {
+  line-height: 2.1;
+}
