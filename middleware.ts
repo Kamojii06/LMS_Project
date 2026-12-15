@@ -20,14 +20,18 @@ const aj = arcjet({
 
 export const config = {
   matcher: [
-    "/((?!_next/|__nextjs|favicon\\.ico|logo\\.jpg|api/auth|api/webhook/stripe|api/s3/view|api/notifications).*)",
+    "/((?!_next/|_vercel/|__nextjs|favicon\\.ico|logo\\.jpg|api/auth|api/webhook/stripe|api/s3/view|api/notifications).*)",
   ],
 };
 
 export default async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  if (pathname.startsWith("/_next") || pathname.startsWith("/__nextjs")) {
+  if (
+    pathname.startsWith("/_next") ||
+    pathname.startsWith("/_vercel") ||
+    pathname.startsWith("/__nextjs")
+  ) {
     return NextResponse.next();
   }
 
