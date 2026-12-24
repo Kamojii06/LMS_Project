@@ -4,6 +4,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { QUIZ_OPTION_KEYS, QuizDifficultyLevel } from "@/lib/adaptive-quiz";
 import { PromptText } from "@/components/quiz/PromptText";
+import { QuestionImageView } from "@/components/quiz/QuestionImageView";
 import { cn } from "@/lib/utils";
 import {
   ArrowLeft,
@@ -155,6 +156,7 @@ export default async function QuizAttemptReviewPage({
                   <p className="font-medium leading-snug">
                     <PromptText text={item.questionText} />
                   </p>
+                  {item.image && <QuestionImageView image={item.image} />}
 
                   {isMcq ? (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">

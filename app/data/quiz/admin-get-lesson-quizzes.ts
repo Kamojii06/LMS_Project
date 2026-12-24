@@ -2,6 +2,7 @@ import "server-only";
 
 import { requireAdmin } from "@/app/data/admin/require-admin";
 import {
+  normalizeQuestionImage,
   normalizeQuizOptions,
   QuestionType,
   QuizDifficultyLevel,
@@ -103,6 +104,7 @@ export async function adminGetLessonQuizzesData(
       isCritical: Boolean(q.isCritical),
       explanation: q.explanation ?? "",
       difficulty: q.difficulty as QuizDifficultyLevel,
+      image: normalizeQuestionImage(q.image),
     })),
   }));
 

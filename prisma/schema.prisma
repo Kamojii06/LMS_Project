@@ -265,6 +265,10 @@ model QuizQuestion {
   isCritical    Boolean        @default(false)
   explanation   String?
   difficulty    QuizDifficulty
+  // 2026-12-24: Optional picture shown below the question. Holds either an
+  // uploaded file key or draw.io XML, plus its display width
+  // (see QuestionImage in lib/adaptive-quiz.ts).
+  image         Json?
 
   @@index([quizId, difficulty])
 }

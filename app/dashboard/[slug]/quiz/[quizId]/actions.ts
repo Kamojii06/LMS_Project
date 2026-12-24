@@ -9,6 +9,7 @@ import {
   computeRequiredCorrectCount,
   evaluateAdaptiveTransition,
   isTextAnswerCorrect,
+  normalizeQuestionImage,
   normalizeQuizOptions,
   QuestionType,
   QuizDifficultyLevel,
@@ -164,6 +165,7 @@ export async function submitQuizAttemptAction(
             isCritical: true,
             difficulty: true,
             explanation: true,
+            image: true,
           },
         })
       : await prisma.quizQuestion.findMany({
@@ -180,6 +182,7 @@ export async function submitQuizAttemptAction(
             isCritical: true,
             difficulty: true,
             explanation: true,
+            image: true,
           },
         });
 
@@ -219,6 +222,7 @@ export async function submitQuizAttemptAction(
             isCritical: Boolean(dbQ.isCritical),
             difficulty: dbQ.difficulty as QuizDifficultyLevel,
             explanation: dbQ.explanation ?? null,
+            image: normalizeQuestionImage(dbQ.image),
             isCorrect,
           };
         }
@@ -240,6 +244,7 @@ export async function submitQuizAttemptAction(
           isCritical: Boolean(dbQ.isCritical),
           difficulty: dbQ.difficulty as QuizDifficultyLevel,
           explanation: dbQ.explanation ?? null,
+          image: normalizeQuestionImage(dbQ.image),
           isCorrect,
         };
       }

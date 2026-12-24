@@ -7,6 +7,7 @@ import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { S3 } from "@/lib/S3Client";
 import arcjet, { fixedWindow } from "@/lib/arcjet";
 import { auth } from "@/lib/auth";
+import { QUIZ_IMAGE_KEY_PREFIX } from "@/lib/adaptive-quiz";
 
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024; // 5MB
 const MAX_VIDEO_SIZE = 5000 * 1024 * 1024; // 5GB
@@ -18,6 +19,9 @@ export const fileUploadSchema = z
     size: z.number().min(1, { message: "Size is required" }),
     isImage: z.boolean(),
     isRichText: z.boolean().optional(),
+    // 2026-12-24: Set for quiz question images. The course id goes into the
+    // object key so /api/s3/view can check enrollment from the key alone.
+    quizCourseId: z.string().uuid().optional(),
   })
   .superRefine((data, ctx) => {
     if (data.isImage) {
@@ -96,11 +100,19 @@ export async function POST(request: Request) {
       );
     }
 
-    const { fileName, contentType, size, isImage, isRichText } =
-      validation.data;
+    const {
+      fileName,
+      contentType,
+      size,
+      isImage,
+      isRichText,
+      quizCourseId,
+    } = validation.data;
     const sanitizedName = fileName.replace(/[^\w.\- ]+/g, "_");
     const uniqueKey =
-      isImage && isRichText
+      isImage && quizCourseId
+        ? `${QUIZ_IMAGE_KEY_PREFIX}${quizCourseId}/${uuidv4()}-${sanitizedName}`
+        : isImage && isRichText
         ? `richtext/${uuidv4()}-${sanitizedName}`
         : `${uuidv4()}-${sanitizedName}`;
 

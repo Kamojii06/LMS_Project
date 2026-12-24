@@ -5,6 +5,7 @@ import { S3 } from "@/lib/S3Client";
 import { env } from "@/lib/env";
 import { prisma } from "@/lib/db";
 import { auth } from "@/lib/auth";
+import { QUIZ_IMAGE_KEY_PREFIX } from "@/lib/adaptive-quiz";
 
 const SIGNED_URL_EXPIRATION = 60 * 60; // 1 hour
 const PUBLIC_CACHE_TTL_MS = 25 * 60 * 1000; // 25 minutes
@@ -52,8 +53,13 @@ export async function GET(req: NextRequest) {
     }
 
     const isRichTextImage = key.startsWith("richtext/");
+    // 2026-12-24: Quiz images are stored as quiz/<courseId>/<file> and are only
+    // visible to admins and students enrolled in that course.
+    const quizCourseId = key.startsWith(QUIZ_IMAGE_KEY_PREFIX)
+      ? key.split("/")[1] || null
+      : null;
 
-    const [courseWithThumb, lessonWithMedia] = isRichTextImage
+    const [courseWithThumb, lessonWithMedia] = isRichTextImage || quizCourseId
       ? [null, null]
       : await Promise.all([
           prisma.course.findFirst({
@@ -94,7 +100,8 @@ export async function GET(req: NextRequest) {
       }
 
       if (session.user.role !== "admin") {
-        if (!lessonWithMedia) {
+        const courseId = quizCourseId ?? lessonWithMedia?.Chapter.courseId;
+        if (!courseId) {
           return NextResponse.json({ error: "Access denied" }, { status: 403 });
         }
 
@@ -102,7 +109,7 @@ export async function GET(req: NextRequest) {
           where: {
             userId_courseId: {
               userId: session.user.id,
-              courseId: lessonWithMedia.Chapter.courseId,
+              courseId,
             },
           },
           select: { status: true },

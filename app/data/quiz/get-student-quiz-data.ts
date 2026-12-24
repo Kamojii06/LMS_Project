@@ -8,6 +8,7 @@ import {
   isScorePassingChapterRatio,
   MasterySnapshot,
   normalizeAttemptAnswers,
+  normalizeQuestionImage,
   normalizeQuizOptions,
   QuestionType,
   QuizDifficultyLevel,
@@ -714,6 +715,7 @@ export async function getQuizPlaySessionData(slug: string, quizId: string) {
     correctAnswer: q.correctAnswer,
     isCritical: Boolean(q.isCritical),
     explanation: q.explanation ?? null,
+    image: normalizeQuestionImage(q.image),
     difficulty: q.difficulty as QuizDifficultyLevel,
   }));
 

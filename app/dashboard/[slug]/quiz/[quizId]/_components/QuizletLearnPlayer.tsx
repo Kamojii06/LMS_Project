@@ -21,6 +21,7 @@ import {
   QuizOptionKey,
 } from "@/lib/adaptive-quiz";
 import { PromptText } from "@/components/quiz/PromptText";
+import { QuestionImageView } from "@/components/quiz/QuestionImageView";
 import { cn } from "@/lib/utils";
 import {
   ArrowLeft,
@@ -482,6 +483,7 @@ export function QuizletLearnPlayer({
                   <p className="font-medium">
                     <PromptText text={q.questionText} />
                   </p>
+                  {q.image && <QuestionImageView image={q.image} />}
 
                   <div className="text-xs space-y-1.5 pt-1">
                     <p className="text-muted-foreground">
@@ -586,6 +588,14 @@ export function QuizletLearnPlayer({
           <p className="text-lg font-semibold leading-relaxed text-foreground">
             <PromptText text={currentQuestion.questionText} />
           </p>
+          {/* 2026-12-24: Optional question image, sized by the author. */}
+          {currentQuestion.image && (
+            <QuestionImageView
+              key={currentQuestion.id}
+              image={currentQuestion.image}
+              className="mt-3"
+            />
+          )}
         </CardHeader>
 
         <CardContent className="p-6 space-y-5">

@@ -15,6 +15,76 @@ export type QuestionType = (typeof QUESTION_TYPES)[number];
 
 export type QuizOptionsMap = Record<QuizOptionKey, string>;
 
+// 2026-12-24: Optional picture shown below a question. `width` is a percentage
+// of the available width so the same size works in the editor and the player.
+export type QuestionImage =
+  | { kind: "file"; key: string; width: number }
+  | { kind: "drawio"; xml: string; width: number };
+
+export const QUIZ_IMAGE_KEY_PREFIX = "quiz/";
+export const QUESTION_IMAGE_MIN_WIDTH = 15;
+export const QUESTION_IMAGE_MAX_WIDTH = 100;
+export const QUESTION_IMAGE_DEFAULT_WIDTH = 60;
+export const DRAWIO_XML_MAX_LENGTH = 300_000;
+
+export function clampQuestionImageWidth(width: unknown): number {
+  const value = Number(width);
+  if (!Number.isFinite(value) || value <= 0) {
+    return QUESTION_IMAGE_DEFAULT_WIDTH;
+  }
+  return Math.round(
+    Math.min(
+      QUESTION_IMAGE_MAX_WIDTH,
+      Math.max(QUESTION_IMAGE_MIN_WIDTH, value)
+    )
+  );
+}
+
+// 2026-12-24: Reads the untyped JSON column (or saved attempt JSON) safely.
+export function normalizeQuestionImage(raw: unknown): QuestionImage | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const rec = raw as Record<string, unknown>;
+  const width = clampQuestionImageWidth(rec.width);
+  if (rec.kind === "file" && typeof rec.key === "string" && rec.key) {
+    return { kind: "file", key: rec.key, width };
+  }
+  if (rec.kind === "drawio" && typeof rec.xml === "string" && rec.xml) {
+    return { kind: "drawio", xml: rec.xml, width };
+  }
+  return null;
+}
+
+const DRAWIO_XML_SOURCE =
+  "<mxfile\\b[\\s\\S]*?<\\/mxfile\\s*>|<mxGraphModel\\b[\\s\\S]*?<\\/mxGraphModel\\s*>";
+
+// 2026-12-24: Pulls the draw.io document out of pasted code, ignoring Markdown
+// fences and the XML declaration. Returns null when there is no complete one.
+export function extractDrawioXml(code: string): string | null {
+  return code.match(new RegExp(DRAWIO_XML_SOURCE, "i"))?.[0] ?? null;
+}
+
+// 2026-12-24: draw.io XML spans many lines, which the line-based bulk parser
+// would split apart. Each diagram is swapped for a one-line "Drawio: #n" marker
+// before parsing and looked up again once its question is known.
+function extractBulkDiagrams(text: string): {
+  text: string;
+  diagrams: string[];
+} {
+  const diagrams: string[] = [];
+  const pattern = new RegExp(
+    "(?:^[ \\t]*\\[?(?:Drawio|Draw\\.io|Diagram)\\]?[ \\t]*[:=]?\\s*)?" +
+      "(?:```[a-z]*\\s*)?(?:<\\?xml[^>]*\\?>\\s*)?" +
+      `(${DRAWIO_XML_SOURCE})` +
+      "(?:\\s*```)?",
+    "gim"
+  );
+  const replaced = text.replace(pattern, (_match, xml: string) => {
+    diagrams.push(xml);
+    return `\nDrawio: #${diagrams.length}\n`;
+  });
+  return { text: replaced, diagrams };
+}
+
 export interface PromptSegment {
   text: string;
   highlighted: boolean;
@@ -387,6 +457,7 @@ export interface SavedAttemptAnswerItem {
   isCritical?: boolean;
   difficulty?: QuizDifficultyLevel;
   explanation?: string | null;
+  image?: QuestionImage | null;
   isCorrect: boolean;
 }
 
@@ -430,6 +501,7 @@ export function normalizeAttemptAnswers(
         isCritical: Boolean(rec.isCritical),
         difficulty,
         explanation: rec.explanation ? String(rec.explanation) : null,
+        image: normalizeQuestionImage(rec.image),
         isCorrect: Boolean(rec.isCorrect),
       };
     })
@@ -804,6 +876,11 @@ export interface ParsedBulkQuestion {
   isCritical?: boolean;
   explanation?: string;
   difficulty: QuizDifficultyLevel;
+  image?: QuestionImage;
+}
+
+function toDrawioImage(xml: string): QuestionImage {
+  return { kind: "drawio", xml, width: QUESTION_IMAGE_DEFAULT_WIDTH };
 }
 
 function normalizeBulkQuestionType(
@@ -879,6 +956,18 @@ export function parseBulkQuizQuestions(
         )
           ? (diffRaw as QuizDifficultyLevel)
           : defaultDifficulty;
+        // 2026-12-24: Optional draw.io code in the JSON format.
+        const drawioRaw = String(item?.drawio ?? "").trim();
+        const drawioXml = drawioRaw ? extractDrawioXml(drawioRaw) : null;
+        if (drawioRaw && !drawioXml) {
+          errors.push(`JSON item #${idx + 1} has invalid drawio code.`);
+          return;
+        }
+        if (drawioXml && drawioXml.length > DRAWIO_XML_MAX_LENGTH) {
+          errors.push(`JSON item #${idx + 1} has drawio code that is too large.`);
+          return;
+        }
+        const image = drawioXml ? toDrawioImage(drawioXml) : undefined;
 
         if (qType === "MULTIPLE_CHOICE") {
           const ansKey = ansRaw.toUpperCase() as QuizOptionKey;
@@ -902,6 +991,7 @@ export function parseBulkQuizQuestions(
               isCritical,
               explanation: explanation || undefined,
               difficulty: diff,
+              image,
             });
           }
         } else {
@@ -917,6 +1007,7 @@ export function parseBulkQuizQuestions(
               isCritical,
               explanation: explanation || undefined,
               difficulty: diff,
+              image,
             });
           }
         }
@@ -928,6 +1019,17 @@ export function parseBulkQuizQuestions(
     }
   }
 
+  const { text: bulkText, diagrams } = extractBulkDiagrams(trimmed);
+  if (/<\/?(?:mxfile|mxGraphModel|mxCell)\b/i.test(bulkText)) {
+    return {
+      questions: [],
+      errors: [
+        "Drawio code is incomplete. Paste everything from <mxfile> to </mxfile> (or <mxGraphModel> to </mxGraphModel>).",
+      ],
+    };
+  }
+
+  const drawioMetaRegex = /^Drawio:\s*(?:#(\d+))?$/i;
   const optionLineRegex = /^(\*)?\s*\(?([ABCD])\)?(\*)?\s*[.):\-]\s*(.+)$/i;
   const parenOptionLineRegex = /^(\*)?\s*\(([ABCD])\)\s+(.+)$/i;
   const answerMetaRegex =
@@ -940,14 +1042,15 @@ export function parseBulkQuizQuestions(
     optionLineRegex.test(line) ||
     parenOptionLineRegex.test(line) ||
     answerMetaRegex.test(line) ||
-    explanationMetaRegex.test(line);
+    explanationMetaRegex.test(line) ||
+    drawioMetaRegex.test(line);
 
   const blocks: string[][] = [];
   let currentLines: string[] = [];
   let hasSeenBodyLines = false;
   let hadBlankLineBefore = false;
 
-  for (const rawLine of trimmed.split(/\r?\n/)) {
+  for (const rawLine of bulkText.split(/\r?\n/)) {
     const line = rawLine.trim();
     if (!line || /^[-=]{3,}$/.test(line)) {
       if (currentLines.length > 0) {
@@ -995,6 +1098,28 @@ export function parseBulkQuizQuestions(
     if (bodyStartIndex === -1) {
       errors.push(`Block #${idx + 1} is incomplete.`);
       return;
+    }
+
+    // 2026-12-24: Swap "Drawio: #n" markers back for the diagram they stand for.
+    const drawioMatches = lines
+      .map((line) => line.match(drawioMetaRegex))
+      .filter((match) => match !== null);
+    if (drawioMatches.length > 1) {
+      errors.push(`Block #${idx + 1} can only have one drawio image.`);
+      return;
+    }
+    let image: QuestionImage | undefined;
+    if (drawioMatches.length === 1) {
+      const xml = diagrams[Number(drawioMatches[0][1]) - 1];
+      if (!xml) {
+        errors.push(`Block #${idx + 1} has no code after "Drawio:".`);
+        return;
+      }
+      if (xml.length > DRAWIO_XML_MAX_LENGTH) {
+        errors.push(`Block #${idx + 1} has drawio code that is too large.`);
+        return;
+      }
+      image = toDrawioImage(xml);
     }
 
     let questionLine = lines.slice(0, bodyStartIndex).join("\n").trim();
@@ -1083,6 +1208,7 @@ export function parseBulkQuizQuestions(
         isCritical,
         explanation,
         difficulty,
+        image,
       });
       return;
     }
@@ -1154,6 +1280,7 @@ export function parseBulkQuizQuestions(
       isCritical,
       explanation,
       difficulty,
+      image,
     });
   });
 

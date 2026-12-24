@@ -1,4 +1,10 @@
 import { z } from "zod";
+import {
+  DRAWIO_XML_MAX_LENGTH,
+  QUESTION_IMAGE_MAX_WIDTH,
+  QUESTION_IMAGE_MIN_WIDTH,
+  QUIZ_IMAGE_KEY_PREFIX,
+} from "./adaptive-quiz";
 
 export const courseLevels = ["Beginner", "Intermediate", "Advanced"] as const;
 
@@ -143,6 +149,31 @@ export const chapterQuizSchema = z
     message: "Questions to pass cannot exceed total questions",
     path: ["passCount"],
   });
+
+// 2026-12-24: Validates the optional picture attached to a quiz question.
+const questionImageWidthSchema = z
+  .number()
+  .min(QUESTION_IMAGE_MIN_WIDTH)
+  .max(QUESTION_IMAGE_MAX_WIDTH);
+
+export const questionImageSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("file"),
+    key: z
+      .string()
+      .max(500)
+      .startsWith(QUIZ_IMAGE_KEY_PREFIX, { message: "Invalid image file" }),
+    width: questionImageWidthSchema,
+  }),
+  z.object({
+    kind: z.literal("drawio"),
+    xml: z
+      .string()
+      .min(1)
+      .max(DRAWIO_XML_MAX_LENGTH, { message: "Drawio code is too large" }),
+    width: questionImageWidthSchema,
+  }),
+]);
 
 export const quizQuestionSchema = z
   .object({

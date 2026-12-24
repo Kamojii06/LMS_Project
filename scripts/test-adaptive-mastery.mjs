@@ -15,6 +15,7 @@ import {
   isScorePassingChapterRatio,
   isTextAnswerCorrect,
   normalizeAttemptAnswers,
+  normalizeQuestionImage,
   parseBulkQuizQuestions,
   parseFuriganaParts,
   parsePromptSegments,
@@ -142,6 +143,80 @@ const jsonInheritType = parseBulkQuizQuestions(
 assert.equal(jsonInheritType.errors.length, 0);
 assert.equal(jsonInheritType.questions.length, 1);
 assert.equal(jsonInheritType.questions[0].questionType, "TEXT_INPUT");
+
+// 2026-12-24: Draw.io code in bulk import (multi-line XML, blank lines, fences).
+const drawioXml = `<mxfile host="app.diagrams.net">
+  <diagram name="Page-1">
+    <mxGraphModel><root><mxCell id="0"/>
+
+      <mxCell id="1" parent="0" value="A. not an option"/>
+    </root></mxGraphModel>
+  </diagram>
+</mxfile>`;
+const bareModelXml = "<mxGraphModel><root><mxCell id=\"0\"/></root></mxGraphModel>";
+const drawioParsed = parseBulkQuizQuestions(
+  `[Easy][Critical] Look at the diagram
+Drawio: ${drawioXml}
+A. One
+*B. Two
+C. Three
+D. Four
+Explanation: Because
+
+[Hard][Text Input] Which node is the root?
+Answer: A
+\`\`\`xml
+<?xml version="1.0" encoding="UTF-8"?>
+${bareModelXml}
+\`\`\`
+
+[Easy][Text Input] Study this diagram
+${bareModelXml}
+Answer: C
+
+[Easy][Text Input] No image here?
+Answer: Yes`,
+  "Medium"
+);
+assert.deepEqual(drawioParsed.errors, []);
+assert.equal(drawioParsed.questions.length, 4);
+assert.equal(drawioParsed.questions[0].questionText, "Look at the diagram");
+assert.equal(drawioParsed.questions[0].options.A, "One");
+assert.equal(drawioParsed.questions[0].explanation, "Because");
+assert.deepEqual(drawioParsed.questions[0].image, {
+  kind: "drawio",
+  xml: drawioXml,
+  width: 60,
+});
+assert.equal(drawioParsed.questions[1].image.xml, bareModelXml);
+assert.equal(drawioParsed.questions[2].questionText, "Study this diagram");
+assert.equal(drawioParsed.questions[2].image.xml, bareModelXml);
+assert.equal(drawioParsed.questions[3].image, undefined);
+
+for (const badInput of [
+  "Q?\nDrawio:\nAnswer: A",
+  "Q?\nDrawio: <mxfile><diagram>\nAnswer: A",
+  `Q?\nDrawio: ${bareModelXml}\nDrawio: ${bareModelXml}\nAnswer: A`,
+]) {
+  const { errors } = parseBulkQuizQuestions(badInput, "Medium", "TEXT_INPUT");
+  assert.equal(errors.length, 1, badInput);
+}
+
+const drawioJson = parseBulkQuizQuestions(
+  JSON.stringify([
+    { questionText: "Q?", correctAnswer: "A", drawio: bareModelXml },
+  ]),
+  "Medium",
+  "TEXT_INPUT"
+);
+assert.equal(drawioJson.questions[0].image.xml, bareModelXml);
+
+assert.equal(normalizeQuestionImage(null), null);
+assert.equal(normalizeQuestionImage({ kind: "other", width: 50 }), null);
+assert.deepEqual(
+  normalizeQuestionImage({ kind: "file", key: "quiz/c/a.png", width: 999 }),
+  { kind: "file", key: "quiz/c/a.png", width: 100 }
+);
 
 console.log("2. Testing Adaptive Percentage Quotas & Question Sampling...");
 const pool = parsed.questions.map((q, idx) => ({ id: `q-${idx}`, ...q }));
