@@ -1,5 +1,5 @@
 import { getQuizAttemptReviewData } from "@/app/data/quiz/get-student-quiz-data";
-import { PromptText } from "@/components/quiz/PromptText";
+import { ExplanationText, PromptText } from "@/components/quiz/PromptText";
 import { QuestionImageView } from "@/components/quiz/QuestionImageView";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
@@ -206,9 +206,11 @@ export default async function QuizAttemptReviewPage({
                   )}
 
                   {!item.isCorrect && item.explanation && (
-                    <div className="flex items-start gap-2 rounded-md bg-background/85 border px-3 py-2 text-xs text-muted-foreground leading-relaxed">
+                    <div className="flex items-start gap-2 rounded-md bg-background/85 border px-3 py-2.5 text-xs text-muted-foreground">
                       <Lightbulb className="size-3.5 text-amber-500 shrink-0 mt-0.5" />
-                      <span>{item.explanation}</span>
+                      <div className="flex-1 min-w-0">
+                        <ExplanationText text={item.explanation} />
+                      </div>
                     </div>
                   )}
                 </div>

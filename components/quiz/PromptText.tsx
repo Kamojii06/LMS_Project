@@ -1,6 +1,15 @@
 import { parseFuriganaParts, parsePromptSegments } from "@/lib/adaptive-quiz";
 import { Fragment } from "react";
 
+const CODE_FENCE = "`".repeat(3);
+const CODE_BLOCK_SPLIT_REGEX = new RegExp(
+  "(\\x60{3}[^\\n]*\\n[\\s\\S]*?\\x60{3})",
+  "g"
+);
+const CODE_BLOCK_MATCH_REGEX = new RegExp(
+  "^\\x60{3}([^\\n]*)\\n([\\s\\S]*?)\\x60{3}$"
+);
+
 function renderFurigana(text: string) {
   return parseFuriganaParts(text).map((part, idx) =>
     part.reading ? (
@@ -64,10 +73,10 @@ function renderInlineFormatted(text: string, enableUnderline: boolean) {
 }
 
 function renderTextAndCode(segment: string, enableUnderline: boolean) {
-  const blocks = segment.split(/(```[^\n]*\n[\s\S]*?```)/g);
+  const blocks = segment.split(CODE_BLOCK_SPLIT_REGEX);
   return blocks.map((block, idx) => {
     if (!block) return null;
-    const codeMatch = block.match(/^```([^\n]*)\n([\s\S]*?)```$/);
+    const codeMatch = block.match(CODE_BLOCK_MATCH_REGEX);
     if (codeMatch) {
       const lang = codeMatch[1].trim();
       const code = codeMatch[2].replace(/\n$/, "");
@@ -106,10 +115,10 @@ export function PromptText({
   enableUnderline?: boolean;
 }) {
   const hasRichBlock =
-    text.includes(":::context\n") || text.includes("```") || text.includes("\n");
+    text.includes(":::context\n") ||
+    text.includes(CODE_FENCE) ||
+    text.includes("\n");
 
-  // Keep inline rendering for plain single-line prompts so callers wrapping
-  // <PromptText /> inside <p> keep valid HTML nesting.
   if (!hasRichBlock) {
     return <>{renderInlineFormatted(text, enableUnderline)}</>;
   }
@@ -137,6 +146,73 @@ export function PromptText({
           </Fragment>
         );
       })}
+    </div>
+  );
+}
+
+function renderMainReason(mainReason: string) {
+  const match = mainReason.match(/^(Đáp án đúng là [A-D])(\b[\s\S]*)$/i);
+  if (!match) {
+    return renderInlineFormatted(mainReason, false);
+  }
+  return (
+    <>
+      <span className="font-semibold text-foreground">{match[1]}</span>
+      {renderInlineFormatted(match[2], false)}
+    </>
+  );
+}
+
+export function ExplanationText({ text }: { text: string }) {
+  const trimmed = text.trim();
+  if (!trimmed) return null;
+
+  const wrongSplit = trimmed.split(
+    /\s*\|\s*(?=Vì sao các câu khác sai\s*:)/i
+  );
+
+  if (wrongSplit.length === 2) {
+    const mainReason = wrongSplit[0].trim();
+    const wrongBody = wrongSplit[1]
+      .replace(/^Vì sao các câu khác sai\s*:\s*/i, "")
+      .trim();
+    const wrongItems = wrongBody
+      .split(/;\s*(?=\([A-D]\)\s)/)
+      .map((item) => item.trim().replace(/\.$/, ""))
+      .filter(Boolean);
+
+    return (
+      <div className="space-y-2 leading-relaxed">
+        <div className="whitespace-pre-wrap">{renderMainReason(mainReason)}</div>
+        {wrongItems.length > 0 && (
+          <div className="space-y-1 pt-1.5 border-t border-border/50">
+            <div className="font-medium text-foreground">
+              Vì sao các câu khác sai:
+            </div>
+            <ul className="space-y-1">
+              {wrongItems.map((item, idx) => {
+                const optMatch = item.match(/^(\([A-D]\))\s*([\s\S]+)$/);
+                return (
+                  <li key={idx} className="flex items-start gap-1.5">
+                    <span className="font-semibold text-foreground shrink-0">
+                      {optMatch ? optMatch[1] : "•"}
+                    </span>
+                    <span className="flex-1">
+                      {renderInlineFormatted(optMatch ? optMatch[2] : item, false)}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="whitespace-pre-wrap leading-relaxed">
+      {renderMainReason(trimmed)}
     </div>
   );
 }

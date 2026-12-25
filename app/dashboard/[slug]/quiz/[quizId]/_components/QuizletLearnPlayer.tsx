@@ -1,7 +1,7 @@
 "use client";
 
 import { QuizPlaySessionData } from "@/app/data/quiz/get-student-quiz-data";
-import { PromptText } from "@/components/quiz/PromptText";
+import { ExplanationText, PromptText } from "@/components/quiz/PromptText";
 import { QuestionImageView } from "@/components/quiz/QuestionImageView";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -511,9 +511,9 @@ export function QuizletLearnPlayer({
                             : q.correctAnswer}
                         </p>
                         {q.explanation && (
-                          <p className="rounded-md bg-background/80 border px-3 py-2 text-muted-foreground leading-relaxed">
-                            {q.explanation}
-                          </p>
+                          <div className="rounded-md bg-background/80 border px-3 py-2.5 text-muted-foreground">
+                            <ExplanationText text={q.explanation} />
+                          </div>
                         )}
                       </>
                     )}
@@ -761,9 +761,11 @@ export function QuizletLearnPlayer({
                     </p>
 
                     {currentQuestion.explanation && (
-                      <div className="flex items-start gap-2 rounded-md bg-background/85 border px-3 py-2 text-xs text-muted-foreground leading-relaxed">
+                      <div className="flex items-start gap-2 rounded-md bg-background/85 border px-3 py-2.5 text-xs text-muted-foreground">
                         <Lightbulb className="size-3.5 text-amber-500 shrink-0 mt-0.5" />
-                        <span>{currentQuestion.explanation}</span>
+                        <div className="flex-1 min-w-0">
+                          <ExplanationText text={currentQuestion.explanation} />
+                        </div>
                       </div>
                     )}
                   </div>
