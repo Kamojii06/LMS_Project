@@ -25,6 +25,8 @@ import {
   splitTargetCharacters,
 } from "../lib/adaptive-quiz.ts";
 
+const FENCE = "`".repeat(3);
+
 console.log("1. Testing Bulk Text & JSON Quiz Parser (including [Handwriting], [Input], [Critical])...");
 const parsed = parseBulkQuizQuestions(DEMO_QUIZLET_IMPORT_SAMPLE, "Medium");
 assert.equal(parsed.errors.length, 0);
@@ -165,10 +167,10 @@ Explanation: Because
 
 [Hard][Text Input] Which node is the root?
 Answer: A
-\`\`\`xml
+${FENCE}xml
 <?xml version="1.0" encoding="UTF-8"?>
 ${bareModelXml}
-\`\`\`
+${FENCE}
 
 [Easy][Text Input] Study this diagram
 ${bareModelXml}
@@ -218,6 +220,110 @@ assert.deepEqual(
   { kind: "file", key: "quiz/c/a.png", width: 100 }
 );
 
+console.log("1b. Testing Code Blocks, [Group] Consecutive Questions, Attached Assets & [Answers]...");
+const examParsed = parseBulkQuizQuestions(
+  `Câu 1. Trong lớp sau, code smell nào xuất hiện?
+${FENCE}java
+class FarmController {
+  void logMoisture(int lat, int lon, double val) {}
+
+  // A. comment inside code must not become an option
+  void irrigate(int lat, int lon, int minutes) {}
+}
+${FENCE}
+A. Shotgun Surgery
+B. Refused Bequest
+C. Feature Envy
+D. Data Clumps
+
+[Group: Tình huống 1.1: Hệ thống chấm bài]
+- Phục vụ 12.000 sinh viên.
+- Luồng chấm tuần tự.
+Image: hinh_1_1.png | 75%
+---
+Câu 7. Mô hình quy trình nào phù hợp nhất?
+A. Prototyping
+B. Waterfall
+C. Hybrid
+D. Reuse-oriented
+
+Câu 8. Chuỗi bước chấm tự động thuộc mẫu nào?
+A. Layered
+B. MVC
+C. Pipe and filter
+D. Repository
+[/Group]
+
+[Group]
+Sử dụng sơ đồ Hình 1.2 cho các câu sau.
+Drawio: diagrams/hinh_1_2.drawio | 80%
+
+Câu 20. Sơ đồ minh họa mẫu nào?
+A. Pipe and filter
+B. Layered
+C. Client-server
+D. Repository
+Câu 21. Điều kiện [ghế trống] có ý nghĩa gì?
+A. Bỏ qua khung opt
+B. Vẫn thanh toán
+C. Thoát ngay
+D. Lặp vô hạn
+[/Group]
+
+[Answers]
+1 D 7 C 8 C 20 A 21 A`,
+  "Medium",
+  "MULTIPLE_CHOICE",
+  {
+    drawioByName: { "hinh_1_2.drawio": bareModelXml },
+    imageKeyByName: { "hinh_1_1.png": "quiz/course-1/hinh_1_1.png" },
+  }
+);
+assert.deepEqual(examParsed.errors, []);
+assert.equal(examParsed.groupCount, 2);
+assert.equal(examParsed.questions.length, 5);
+assert.equal(examParsed.questions[0].hasCode, true);
+assert.equal(examParsed.questions[0].correctAnswer, "D");
+assert.ok(examParsed.questions[0].questionText.includes("  void logMoisture"));
+assert.equal(examParsed.questions[1].correctAnswer, "C");
+assert.equal(examParsed.questions[2].correctAnswer, "C");
+assert.ok(examParsed.questions[1].questionText.startsWith(":::context\n**Tình huống 1.1"));
+assert.deepEqual(examParsed.questions[1].image, {
+  kind: "file",
+  key: "quiz/course-1/hinh_1_1.png",
+  width: 75,
+});
+assert.deepEqual(examParsed.questions[2].image, {
+  kind: "file",
+  key: "quiz/course-1/hinh_1_1.png",
+  width: 75,
+});
+assert.deepEqual(examParsed.questions[3].image, {
+  kind: "drawio",
+  xml: bareModelXml,
+  width: 80,
+});
+assert.deepEqual(examParsed.questions[4].image, {
+  kind: "drawio",
+  xml: bareModelXml,
+  width: 80,
+});
+assert.ok(examParsed.questions[4].questionText.includes("[ghế trống]"));
+
+// Consecutive questions with the same :::context stay clustered in original order when sampled
+const clusterPool = examParsed.questions.map((q, idx) => ({
+  id: `ex-${idx}`,
+  ...q,
+}));
+const sampledClustered = sampleAdaptiveQuestions(clusterPool, "Medium", 5);
+const t1Indices = sampledClustered
+  .map((q, i) => (q.id === "ex-1" || q.id === "ex-2" ? i : -1))
+  .filter((i) => i !== -1);
+assert.equal(t1Indices.length, 2);
+assert.equal(t1Indices[1] - t1Indices[0], 1);
+assert.equal(sampledClustered[t1Indices[0]].id, "ex-1");
+assert.equal(sampledClustered[t1Indices[1]].id, "ex-2");
+
 console.log("2. Testing Adaptive Percentage Quotas & Question Sampling...");
 const pool = parsed.questions.map((q, idx) => ({ id: `q-${idx}`, ...q }));
 const easySet = sampleAdaptiveQuestions(pool, "Easy", 10);
@@ -233,7 +339,6 @@ const hardQuota = computeDifficultyQuotas(10, "Hard");
 assert.deepEqual(hardQuota, { Easy: 2, Medium: 4, Hard: 4 });
 
 console.log("3. Testing Adaptive Transition (bestHardScore, Fast-Track, Remediation Scaffolding)...");
-// Profile B: Passes first attempt on Medium with 9.5/10 -> bestHardScore must be recorded (9.5) and fast-track downstream
 const stepB1 = evaluateAdaptiveTransition({
   attemptedDifficulty: "Medium",
   score: 9.5,
@@ -252,7 +357,6 @@ assert.equal(resolvedB.difficulty, "Hard");
 assert.equal(resolvedB.fastTrackedToHard, true);
 assert.equal(resolvedB.remediatedToEasy, false);
 
-// Profile A: Fails Medium with 3.5 -> drops to Easy -> passes Easy with 6.0 -> downstream auto-scaffolds to Easy
 const stepA1 = evaluateAdaptiveTransition({
   attemptedDifficulty: "Medium",
   score: 3.5,

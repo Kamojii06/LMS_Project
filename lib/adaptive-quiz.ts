@@ -27,6 +27,8 @@ export const QUESTION_IMAGE_MAX_WIDTH = 100;
 export const QUESTION_IMAGE_DEFAULT_WIDTH = 60;
 export const DRAWIO_XML_MAX_LENGTH = 300_000;
 
+const CODE_FENCE = "`".repeat(3);
+
 export function clampQuestionImageWidth(width: unknown): number {
   const value = Number(width);
   if (!Number.isFinite(value) || value <= 0) {
@@ -73,15 +75,19 @@ function extractBulkDiagrams(text: string): {
   const diagrams: string[] = [];
   const pattern = new RegExp(
     "(?:^[ \\t]*\\[?(?:Drawio|Draw\\.io|Diagram)\\]?[ \\t]*[:=]?\\s*)?" +
-      "(?:```[a-z]*\\s*)?(?:<\\?xml[^>]*\\?>\\s*)?" +
+      "(?:\\x60{3}[a-z]*\\s*)?(?:<\\?xml[^>]*\\?>\\s*)?" +
       `(${DRAWIO_XML_SOURCE})` +
-      "(?:\\s*```)?",
+      "(?:\\s*\\x60{3})?(?:[ \\t]*\\|[ \\t]*(\\d+)%?)?",
     "gim"
   );
-  const replaced = text.replace(pattern, (_match, xml: string) => {
-    diagrams.push(xml);
-    return `\nDrawio: #${diagrams.length}\n`;
-  });
+  const replaced = text.replace(
+    pattern,
+    (_match, xml: string, widthRaw?: string) => {
+      diagrams.push(xml);
+      const widthSuffix = widthRaw ? ` | ${widthRaw}` : "";
+      return `\nDrawio: #${diagrams.length}${widthSuffix}\n`;
+    }
+  );
   return { text: replaced, diagrams };
 }
 
@@ -735,6 +741,16 @@ function shuffleArray<T>(items: T[]): T[] {
   return arr;
 }
 
+function getSharedContextKey(item: unknown): string | null {
+  if (!item || typeof item !== "object") return null;
+  const rec = item as { questionText?: unknown };
+  if (typeof rec.questionText === "string") {
+    const ctxMatch = rec.questionText.match(/^:::context\n([\s\S]*?)\n:::/);
+    if (ctxMatch) return ctxMatch[1].trim();
+  }
+  return null;
+}
+
 export function sampleAdaptiveQuestions<
   T extends { id: string; difficulty: QuizDifficultyLevel }
 >(
@@ -743,6 +759,8 @@ export function sampleAdaptiveQuestions<
   maxTotal: number = TARGET_QUESTIONS_PER_ATTEMPT
 ): T[] {
   if (allQuestions.length === 0) return [];
+
+  const originalIndexById = new Map(allQuestions.map((q, idx) => [q.id, idx]));
 
   const buckets: Record<QuizDifficultyLevel, T[]> = {
     Easy: shuffleArray(allQuestions.filter((q) => q.difficulty === "Easy")),
@@ -784,7 +802,37 @@ export function sampleAdaptiveQuestions<
     }
   }
 
-  return shuffleArray(selected);
+  // Keep consecutive questions from the same shared context block clustered
+  // together in their original order when shuffling.
+  const clusterMap = new Map<string, T[]>();
+  const clusters: T[][] = [];
+  for (const q of selected) {
+    const ctxKey = getSharedContextKey(q);
+    if (!ctxKey) {
+      clusters.push([q]);
+      continue;
+    }
+    const existing = clusterMap.get(ctxKey);
+    if (existing) {
+      existing.push(q);
+    } else {
+      const group = [q];
+      clusterMap.set(ctxKey, group);
+      clusters.push(group);
+    }
+  }
+
+  for (const cluster of clusters) {
+    if (cluster.length > 1) {
+      cluster.sort(
+        (a, b) =>
+          (originalIndexById.get(a.id) ?? 0) -
+          (originalIndexById.get(b.id) ?? 0)
+      );
+    }
+  }
+
+  return shuffleArray(clusters).flat();
 }
 
 export function hasPrerequisiteCycle(
@@ -868,6 +916,13 @@ export function computeTopologicalTiers<
   return tiers.filter((tier) => tier.length > 0);
 }
 
+export interface BulkImportAssets {
+  /** Map basename (lowercase) -> extracted draw.io XML */
+  drawioByName?: Record<string, string>;
+  /** Map basename (lowercase) -> uploaded S3 key */
+  imageKeyByName?: Record<string, string>;
+}
+
 export interface ParsedBulkQuestion {
   questionType: QuestionType;
   questionText: string;
@@ -877,10 +932,29 @@ export interface ParsedBulkQuestion {
   explanation?: string;
   difficulty: QuizDifficultyLevel;
   image?: QuestionImage;
+  groupId?: string;
+  groupTitle?: string;
+  hasCode?: boolean;
 }
 
-function toDrawioImage(xml: string): QuestionImage {
-  return { kind: "drawio", xml, width: QUESTION_IMAGE_DEFAULT_WIDTH };
+function toDrawioImage(
+  xml: string,
+  width: number = QUESTION_IMAGE_DEFAULT_WIDTH
+): QuestionImage {
+  return { kind: "drawio", xml, width: clampQuestionImageWidth(width) };
+}
+
+function toFileImage(
+  key: string,
+  width: number = QUESTION_IMAGE_DEFAULT_WIDTH
+): QuestionImage {
+  return { kind: "file", key, width: clampQuestionImageWidth(width) };
+}
+
+function normalizeAssetName(raw: string): string {
+  const cleaned = raw.trim().replace(/^["']|["']$/g, "");
+  const parts = cleaned.split(/[\\/]/);
+  return (parts[parts.length - 1] ?? cleaned).toLowerCase();
 }
 
 function normalizeBulkQuestionType(
@@ -919,21 +993,736 @@ function normalizeBulkQuestionType(
   return fallback;
 }
 
+const BULK_DRAWIO_META_REGEX =
+  /^(?:Drawio|Draw\.io|Diagram)\s*[:=]\s*(.*?)(?:\s*\|\s*(\d+)%?)?$/i;
+const BULK_IMAGE_META_REGEX =
+  /^(?:Image|Img)\s*[:=]\s*(.*?)(?:\s*\|\s*(\d+)%?)?$/i;
+const BULK_WIDTH_META_REGEX = /^(?:ImageWidth|Width)\s*[:=]\s*(\d+)%?$/i;
+const BULK_OPTION_LINE_REGEX = /^(\*)?\s*\(?([ABCD])\)?(\*)?\s*[.):\-]\s*(.+)$/i;
+const BULK_PAREN_OPTION_REGEX = /^(\*)?\s*\(([ABCD])\)\s+(.+)$/i;
+const BULK_ANSWER_META_REGEX =
+  /^(?:Answer|Correct(?:\s+Answer)?|Target|Kanji|Đáp\s*án)\s*[:=]\s*(.+)$/i;
+const BULK_EXPLANATION_META_REGEX =
+  /^(?:Explanation|Explain|Note|Giải\s*thích)\s*[:=]\s*(.+)$/i;
+const BULK_EXPLICIT_Q_HEADER_REGEX =
+  /^(?:\[(?:Easy|Medium|Hard|Handwriting|Handwritting|Write|Kanji|Text[\s_-]?Input|Input|Text|Multiple[\s_-]?Choice|MCQ|Choice|Critical|Knockout)\]|(?:Q|Question|Câu|Bài)\s*\d+\s*[:.)]|\d+\s*[:.)]\s+)/i;
+
+function isBulkImageMetaLine(trimmed: string): boolean {
+  return (
+    BULK_DRAWIO_META_REGEX.test(trimmed) ||
+    BULK_IMAGE_META_REGEX.test(trimmed) ||
+    BULK_WIDTH_META_REGEX.test(trimmed)
+  );
+}
+
+function isBulkAnswerOrOptionLine(trimmed: string): boolean {
+  return (
+    BULK_OPTION_LINE_REGEX.test(trimmed) ||
+    BULK_PAREN_OPTION_REGEX.test(trimmed) ||
+    BULK_ANSWER_META_REGEX.test(trimmed) ||
+    BULK_EXPLANATION_META_REGEX.test(trimmed)
+  );
+}
+
+function extractAnswerKeyBlock(input: string): {
+  cleanedText: string;
+  answerMap: Map<number, QuizOptionKey>;
+} {
+  const answerMap = new Map<number, QuizOptionKey>();
+  const lines = input.split("\n");
+  const keptLines: string[] = [];
+
+  let inCode = false;
+  let inAnswers = false;
+  const answerLines: string[] = [];
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+
+    if (!inAnswers && trimmed.startsWith(CODE_FENCE)) {
+      inCode = !inCode;
+      keptLines.push(line);
+      continue;
+    }
+
+    if (!inCode) {
+      const startMatch = trimmed.match(
+        /^(?:\[Answers\]|Answers\s*[:=]|Bảng\s*đáp\s*án\s*[:=]?)(.*)$/i
+      );
+      if (startMatch) {
+        inAnswers = true;
+        if (startMatch[1]?.trim()) answerLines.push(startMatch[1].trim());
+        continue;
+      }
+      if (inAnswers && /^\[\/Answers\]$/i.test(trimmed)) {
+        inAnswers = false;
+        continue;
+      }
+    }
+
+    if (inAnswers) {
+      answerLines.push(line);
+    } else {
+      keptLines.push(line);
+    }
+  }
+
+  const answerText = answerLines.join(" ");
+  const pairRegex = /(\d+)\s*[:.)\-]?\s*([A-Da-d])\b/g;
+  let match: RegExpExecArray | null;
+  while ((match = pairRegex.exec(answerText)) !== null) {
+    const num = Number(match[1]);
+    const opt = match[2].toUpperCase() as QuizOptionKey;
+    if (num > 0) answerMap.set(num, opt);
+  }
+
+  return { cleanedText: keptLines.join("\n"), answerMap };
+}
+
+function resolveDirectiveImage(params: {
+  trimmed: string;
+  diagrams: string[];
+  assets: BulkImportAssets;
+  pendingWidth?: number;
+  label: string;
+}): {
+  matched: boolean;
+  image?: QuestionImage;
+  widthOnly?: number;
+  error?: string;
+} {
+  const { trimmed, diagrams, assets, pendingWidth, label } = params;
+
+  const widthMatch = trimmed.match(BULK_WIDTH_META_REGEX);
+  if (widthMatch) {
+    return {
+      matched: true,
+      widthOnly: clampQuestionImageWidth(Number(widthMatch[1])),
+    };
+  }
+
+  const drawioMatch = trimmed.match(BULK_DRAWIO_META_REGEX);
+  if (drawioMatch) {
+    const target = drawioMatch[1].trim();
+    if (!target) {
+      return { matched: true, error: `${label} has no code after "Drawio:".` };
+    }
+    const width = drawioMatch[2]
+      ? clampQuestionImageWidth(Number(drawioMatch[2]))
+      : pendingWidth ?? QUESTION_IMAGE_DEFAULT_WIDTH;
+
+    const markerMatch = target.match(/^#(\d+)$/);
+    if (markerMatch) {
+      const xml = diagrams[Number(markerMatch[1]) - 1];
+      if (!xml) {
+        return { matched: true, error: `${label} has no code after "Drawio:".` };
+      }
+      if (xml.length > DRAWIO_XML_MAX_LENGTH) {
+        return {
+          matched: true,
+          error: `${label} has drawio code that is too large.`,
+        };
+      }
+      return { matched: true, image: toDrawioImage(xml, width) };
+    }
+
+    const xmlFromFile = assets.drawioByName?.[normalizeAssetName(target)];
+    if (!xmlFromFile) {
+      return {
+        matched: true,
+        error: `${label}: Missing attached .drawio file "${target}".`,
+      };
+    }
+    if (xmlFromFile.length > DRAWIO_XML_MAX_LENGTH) {
+      return {
+        matched: true,
+        error: `${label}: Attached "${target}" is too large.`,
+      };
+    }
+    return { matched: true, image: toDrawioImage(xmlFromFile, width) };
+  }
+
+  const imgMatch = trimmed.match(BULK_IMAGE_META_REGEX);
+  if (imgMatch) {
+    const target = imgMatch[1].trim();
+    if (!target) {
+      return { matched: true, error: `${label} has no file after "Image:".` };
+    }
+    const width = imgMatch[2]
+      ? clampQuestionImageWidth(Number(imgMatch[2]))
+      : pendingWidth ?? QUESTION_IMAGE_DEFAULT_WIDTH;
+
+    if (target.toLowerCase().startsWith("key:")) {
+      const key = target.slice(4).trim();
+      if (!key) {
+        return { matched: true, error: `${label}: Empty image key.` };
+      }
+      return { matched: true, image: toFileImage(key, width) };
+    }
+
+    const key = assets.imageKeyByName?.[normalizeAssetName(target)];
+    if (!key) {
+      return {
+        matched: true,
+        error: `${label}: Missing attached image "${target}".`,
+      };
+    }
+    return { matched: true, image: toFileImage(key, width) };
+  }
+
+  return { matched: false };
+}
+
+function splitQuestionBlocks(text: string): {
+  blocks: string[][];
+  errors: string[];
+} {
+  const blocks: string[][] = [];
+  const errors: string[] = [];
+  let currentLines: string[] = [];
+  let hasSeenAnswerOrOption = false;
+  let hasSeenImageMeta = false;
+  let seenOptionKeys = new Set<string>();
+  let hasSeenTerminalMeta = false;
+  let hadBlankLineBefore = false;
+  let inCode = false;
+
+  const resetBlockState = () => {
+    hasSeenAnswerOrOption = false;
+    hasSeenImageMeta = false;
+    seenOptionKeys = new Set<string>();
+    hasSeenTerminalMeta = false;
+    hadBlankLineBefore = false;
+  };
+
+  for (const rawLine of text.split("\n")) {
+    const trimmed = rawLine.trim();
+
+    if (trimmed.startsWith(CODE_FENCE)) {
+      if (
+        !inCode &&
+        currentLines.length > 0 &&
+        hasSeenAnswerOrOption &&
+        hadBlankLineBefore
+      ) {
+        blocks.push(currentLines);
+        currentLines = [];
+        resetBlockState();
+      }
+      inCode = !inCode;
+      currentLines.push(rawLine);
+      hadBlankLineBefore = false;
+      continue;
+    }
+
+    if (inCode) {
+      currentLines.push(rawLine);
+      continue;
+    }
+
+    if (!trimmed || /^[-=]{3,}$/.test(trimmed)) {
+      if (currentLines.length > 0) {
+        hadBlankLineBefore = true;
+      }
+      continue;
+    }
+
+    const isImgMeta = isBulkImageMetaLine(trimmed);
+    const isAnsOrOpt = isBulkAnswerOrOptionLine(trimmed);
+    const isMetaOrOption = isImgMeta || isAnsOrOpt;
+    const hasAllMcqOptions = seenOptionKeys.size >= 4;
+    const isExplicitHeader = BULK_EXPLICIT_Q_HEADER_REGEX.test(trimmed);
+
+    const startsNewQuestion =
+      currentLines.length > 0 &&
+      !isMetaOrOption &&
+      ((hasSeenAnswerOrOption &&
+        (hadBlankLineBefore ||
+          isExplicitHeader ||
+          hasAllMcqOptions ||
+          hasSeenTerminalMeta)) ||
+        (hasSeenImageMeta && isExplicitHeader) ||
+        (hadBlankLineBefore && isExplicitHeader));
+
+    if (startsNewQuestion) {
+      blocks.push(currentLines);
+      currentLines = [rawLine];
+      resetBlockState();
+      continue;
+    }
+
+    currentLines.push(rawLine);
+
+    if (isImgMeta) {
+      hasSeenImageMeta = true;
+    }
+    if (isAnsOrOpt) {
+      hasSeenAnswerOrOption = true;
+      const optMatch =
+        trimmed.match(BULK_OPTION_LINE_REGEX) ??
+        trimmed.match(BULK_PAREN_OPTION_REGEX);
+      if (optMatch) {
+        seenOptionKeys.add(optMatch[2].toUpperCase());
+      } else if (
+        BULK_ANSWER_META_REGEX.test(trimmed) ||
+        BULK_EXPLANATION_META_REGEX.test(trimmed)
+      ) {
+        hasSeenTerminalMeta = true;
+      }
+    }
+
+    hadBlankLineBefore = false;
+  }
+
+  if (currentLines.length > 0) {
+    blocks.push(currentLines);
+  }
+  if (inCode) {
+    errors.push("Unclosed code block.");
+  }
+
+  return { blocks, errors };
+}
+
+function blockHasQuestionBody(lines: string[]): boolean {
+  let inCode = false;
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (trimmed.startsWith(CODE_FENCE)) {
+      inCode = !inCode;
+      continue;
+    }
+    if (inCode) continue;
+    if (
+      BULK_OPTION_LINE_REGEX.test(trimmed) ||
+      BULK_PAREN_OPTION_REGEX.test(trimmed) ||
+      BULK_ANSWER_META_REGEX.test(trimmed)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function parseGroupHeader(
+  headerLines: string[],
+  groupTitle: string,
+  diagrams: string[],
+  assets: BulkImportAssets,
+  label: string
+): {
+  contextText: string;
+  sharedImage?: QuestionImage;
+  errors: string[];
+} {
+  const errors: string[] = [];
+  const textLines: string[] = [];
+  let sharedImage: QuestionImage | undefined;
+  let pendingWidth: number | undefined;
+  let inCode = false;
+
+  for (const rawLine of headerLines) {
+    const trimmed = rawLine.trim();
+    if (trimmed.startsWith(CODE_FENCE)) {
+      inCode = !inCode;
+      textLines.push(rawLine);
+      continue;
+    }
+    if (inCode) {
+      textLines.push(rawLine);
+      continue;
+    }
+
+    const res = resolveDirectiveImage({
+      trimmed,
+      diagrams,
+      assets,
+      pendingWidth,
+      label,
+    });
+    if (res.matched) {
+      if (res.error) errors.push(res.error);
+      if (res.widthOnly !== undefined) {
+        pendingWidth = res.widthOnly;
+        if (sharedImage) sharedImage = { ...sharedImage, width: res.widthOnly };
+      }
+      if (res.image) {
+        if (sharedImage) {
+          errors.push(`${label} can only have one shared image/diagram.`);
+        } else {
+          sharedImage = res.image;
+        }
+      }
+      continue;
+    }
+
+    textLines.push(rawLine);
+  }
+
+  const body = textLines.join("\n").trim();
+  const contextText =
+    groupTitle && body
+      ? `**${groupTitle}**\n${body}`
+      : groupTitle
+      ? `**${groupTitle}**`
+      : body;
+
+  return { contextText, sharedImage, errors };
+}
+
+function parseSingleBulkQuestion(params: {
+  lines: string[];
+  seqIndex: number;
+  defaultDifficulty: QuizDifficultyLevel;
+  defaultQuestionType: QuestionType;
+  diagrams: string[];
+  assets: BulkImportAssets;
+  answerMap: Map<number, QuizOptionKey>;
+  groupContext?: {
+    groupId: string;
+    groupTitle: string;
+    contextText: string;
+    sharedImage?: QuestionImage;
+  };
+}): { question: ParsedBulkQuestion | null; errors: string[] } {
+  const {
+    lines,
+    seqIndex,
+    defaultDifficulty,
+    defaultQuestionType,
+    diagrams,
+    assets,
+    answerMap,
+    groupContext,
+  } = params;
+
+  const errors: string[] = [];
+  if (lines.length < 2) {
+    return {
+      question: null,
+      errors: [`Block #${seqIndex} is incomplete.`],
+    };
+  }
+
+  let bodyStartIndex = -1;
+  {
+    let inCode = false;
+    for (let i = 0; i < lines.length; i++) {
+      const trimmed = lines[i].trim();
+      if (trimmed.startsWith(CODE_FENCE)) {
+        inCode = !inCode;
+        continue;
+      }
+      if (inCode) continue;
+      if (i > 0 && isBulkAnswerOrOptionLine(trimmed)) {
+        bodyStartIndex = i;
+        break;
+      }
+    }
+  }
+
+  if (bodyStartIndex === -1) {
+    return {
+      question: null,
+      errors: [`Block #${seqIndex} is incomplete.`],
+    };
+  }
+
+  const promptLinesRaw: string[] = [];
+  const bodyLinesRaw: string[] = [];
+  let image: QuestionImage | undefined;
+  let pendingWidth: number | undefined;
+  let hasCode = false;
+  const label = `Block #${seqIndex}`;
+
+  {
+    let inCode = false;
+    for (let i = 0; i < lines.length; i++) {
+      const rawLine = lines[i];
+      const trimmed = rawLine.trim();
+
+      if (trimmed.startsWith(CODE_FENCE)) {
+        inCode = !inCode;
+        hasCode = true;
+        if (i < bodyStartIndex) promptLinesRaw.push(rawLine);
+        else bodyLinesRaw.push(rawLine);
+        continue;
+      }
+
+      if (!inCode) {
+        const res = resolveDirectiveImage({
+          trimmed,
+          diagrams,
+          assets,
+          pendingWidth,
+          label,
+        });
+        if (res.matched) {
+          if (res.error) errors.push(res.error);
+          if (res.widthOnly !== undefined) {
+            pendingWidth = res.widthOnly;
+            if (image) image = { ...image, width: res.widthOnly };
+          }
+          if (res.image) {
+            if (image) {
+              errors.push(`${label} can only have one image/diagram.`);
+            } else {
+              image = res.image;
+            }
+          }
+          continue;
+        }
+      }
+
+      if (i < bodyStartIndex) promptLinesRaw.push(rawLine);
+      else bodyLinesRaw.push(rawLine);
+    }
+  }
+
+  if (errors.length > 0) {
+    return { question: null, errors };
+  }
+
+  let questionLine = promptLinesRaw.join("\n").trim();
+  let difficulty: QuizDifficultyLevel = defaultDifficulty;
+  let questionType: QuestionType = defaultQuestionType;
+  let hasExplicitTypeTag = false;
+  let isCritical = false;
+
+  let tagMatched = true;
+  while (tagMatched) {
+    tagMatched = false;
+    const diffMatch = questionLine.match(/^\[(Easy|Medium|Hard)\]\s*([\s\S]+)$/i);
+    if (diffMatch) {
+      const matchedLevel =
+        diffMatch[1].charAt(0).toUpperCase() +
+        diffMatch[1].slice(1).toLowerCase();
+      if (QUIZ_DIFFICULTIES.includes(matchedLevel as QuizDifficultyLevel)) {
+        difficulty = matchedLevel as QuizDifficultyLevel;
+      }
+      questionLine = diffMatch[2].trim();
+      tagMatched = true;
+      continue;
+    }
+
+    const typeMatch = questionLine.match(
+      /^\[(Handwriting|Handwritting|Write|Kanji|Text[\s_-]?Input|Input|Text|Multiple[\s_-]?Choice|MCQ|Choice)\]\s*([\s\S]+)$/i
+    );
+    if (typeMatch) {
+      questionType = normalizeBulkQuestionType(typeMatch[1], defaultQuestionType);
+      hasExplicitTypeTag = true;
+      questionLine = typeMatch[2].trim();
+      tagMatched = true;
+      continue;
+    }
+
+    const critMatch = questionLine.match(/^\[(Critical|Knockout)\]\s*([\s\S]+)$/i);
+    if (critMatch) {
+      isCritical = true;
+      questionLine = critMatch[2].trim();
+      tagMatched = true;
+    }
+  }
+
+  let sourceNumber: number | null = null;
+  const numberedPrefixMatch = questionLine.match(
+    /^(?:(?:Q|Question|Câu|Bài)\s*(\d+)\s*[:.)]\s*|(\d+)\s*[:.)]\s+)/i
+  );
+  if (numberedPrefixMatch) {
+    const parsedNum = Number(numberedPrefixMatch[1] ?? numberedPrefixMatch[2]);
+    if (parsedNum > 0) sourceNumber = parsedNum;
+    questionLine = questionLine.slice(numberedPrefixMatch[0].length).trim();
+  } else {
+    questionLine = questionLine
+      .replace(/^(?:Q|Question|Câu|Bài)\s*[:.)]\s*/i, "")
+      .trim();
+  }
+
+  const displayLabel = sourceNumber ? `Câu ${sourceNumber}` : label;
+
+  if (!hasExplicitTypeTag && questionType !== "MULTIPLE_CHOICE") {
+    const hasMcqOptions = bodyLinesRaw.some((raw) => {
+      const t = raw.trim();
+      return BULK_OPTION_LINE_REGEX.test(t) || BULK_PAREN_OPTION_REGEX.test(t);
+    });
+    if (hasMcqOptions) {
+      questionType = "MULTIPLE_CHOICE";
+    }
+  }
+
+  const finalQuestionText = groupContext?.contextText
+    ? `:::context\n${groupContext.contextText}\n:::\n\n${questionLine}`
+    : questionLine;
+
+  const finalImage =
+    image ??
+    (groupContext?.sharedImage ? { ...groupContext.sharedImage } : undefined);
+
+  if (questionType !== "MULTIPLE_CHOICE") {
+    let targetAnswer = "";
+    const explanationLines: string[] = [];
+    let inExplanation = false;
+
+    for (const raw of bodyLinesRaw) {
+      const line = raw.trim();
+      const ansMatch = line.match(BULK_ANSWER_META_REGEX);
+      if (ansMatch) {
+        inExplanation = false;
+        targetAnswer = ansMatch[1].trim();
+        continue;
+      }
+      const expMatch = line.match(BULK_EXPLANATION_META_REGEX);
+      if (expMatch) {
+        inExplanation = true;
+        explanationLines.push(expMatch[1].trim());
+        continue;
+      }
+      if (inExplanation && line) {
+        explanationLines.push(line);
+      }
+    }
+
+    if (!questionLine || !targetAnswer) {
+      return {
+        question: null,
+        errors: [
+          `${displayLabel} requires a question line and "Answer: ...".`,
+        ],
+      };
+    }
+
+    return {
+      question: {
+        questionType,
+        questionText: finalQuestionText,
+        correctAnswer: targetAnswer,
+        isCritical,
+        explanation: explanationLines.join("\n").trim() || undefined,
+        difficulty,
+        image: finalImage,
+        groupId: groupContext?.groupId,
+        groupTitle: groupContext?.groupTitle,
+        hasCode,
+      },
+      errors: [],
+    };
+  }
+
+  const options: Partial<QuizOptionsMap> = {};
+  let correctAnswer: QuizOptionKey | null = null;
+  const explanationLines: string[] = [];
+  let lastSection: "option" | "explanation" | null = null;
+  let lastOptionKey: QuizOptionKey | null = null;
+
+  for (const raw of bodyLinesRaw) {
+    const line = raw.trim();
+
+    const answerLineMatch = line.match(
+      /^(?:Answer|Correct(?:\s+Answer)?|Đáp\s*án)\s*[:=]\s*([ABCD])\b/i
+    );
+    if (answerLineMatch) {
+      correctAnswer = answerLineMatch[1].toUpperCase() as QuizOptionKey;
+      lastSection = null;
+      continue;
+    }
+
+    const explanationMatch = line.match(BULK_EXPLANATION_META_REGEX);
+    if (explanationMatch) {
+      explanationLines.push(explanationMatch[1].trim());
+      lastSection = "explanation";
+      continue;
+    }
+
+    const optMatch = line.match(BULK_OPTION_LINE_REGEX);
+    if (optMatch) {
+      const isStarred = Boolean(optMatch[1] || optMatch[3]);
+      const key = optMatch[2].toUpperCase() as QuizOptionKey;
+      options[key] = optMatch[4].trim();
+      if (isStarred) correctAnswer = key;
+      lastSection = "option";
+      lastOptionKey = key;
+      continue;
+    }
+
+    const parenOptMatch = line.match(BULK_PAREN_OPTION_REGEX);
+    if (parenOptMatch) {
+      const isStarred = Boolean(parenOptMatch[1]);
+      const key = parenOptMatch[2].toUpperCase() as QuizOptionKey;
+      options[key] = parenOptMatch[3].trim();
+      if (isStarred) correctAnswer = key;
+      lastSection = "option";
+      lastOptionKey = key;
+      continue;
+    }
+
+    if (lastSection === "option" && lastOptionKey && line) {
+      options[lastOptionKey] = `${options[lastOptionKey] ?? ""} ${line}`.trim();
+    } else if (lastSection === "explanation" && line) {
+      explanationLines.push(line);
+    }
+  }
+
+  if (!correctAnswer) {
+    correctAnswer =
+      (sourceNumber !== null ? answerMap.get(sourceNumber) : undefined) ??
+      answerMap.get(seqIndex) ??
+      null;
+  }
+
+  if (
+    !questionLine ||
+    !options.A ||
+    !options.B ||
+    !options.C ||
+    !options.D ||
+    !correctAnswer
+  ) {
+    return {
+      question: null,
+      errors: [
+        `${displayLabel} must include options A-D and mark the correct option with * (e.g. *B. ...) or in [Answers].`,
+      ],
+    };
+  }
+
+  return {
+    question: {
+      questionType: "MULTIPLE_CHOICE",
+      questionText: finalQuestionText,
+      options: options as QuizOptionsMap,
+      correctAnswer,
+      isCritical,
+      explanation: explanationLines.join("\n").trim() || undefined,
+      difficulty,
+      image: finalImage,
+      groupId: groupContext?.groupId,
+      groupTitle: groupContext?.groupTitle,
+      hasCode,
+    },
+    errors: [],
+  };
+}
+
 export function parseBulkQuizQuestions(
   rawText: string,
   defaultDifficulty: QuizDifficultyLevel = "Medium",
-  defaultQuestionType: QuestionType = "MULTIPLE_CHOICE"
-): { questions: ParsedBulkQuestion[]; errors: string[] } {
+  defaultQuestionType: QuestionType = "MULTIPLE_CHOICE",
+  assets: BulkImportAssets = {}
+): { questions: ParsedBulkQuestion[]; errors: string[]; groupCount: number } {
   const trimmed = rawText.trim();
   if (!trimmed) {
-    return { questions: [], errors: ["Input is empty."] };
+    return { questions: [], errors: ["Input is empty."], groupCount: 0 };
   }
 
   if (/^\[\s*(\{|\])/.test(trimmed)) {
     try {
       const parsed = JSON.parse(trimmed);
       if (!Array.isArray(parsed)) {
-        return { questions: [], errors: ["JSON input must be an array."] };
+        return {
+          questions: [],
+          errors: ["JSON input must be an array."],
+          groupCount: 0,
+        };
       }
       const questions: ParsedBulkQuestion[] = [];
       const errors: string[] = [];
@@ -956,18 +1745,29 @@ export function parseBulkQuizQuestions(
         )
           ? (diffRaw as QuizDifficultyLevel)
           : defaultDifficulty;
-        // 2026-12-24: Optional draw.io code in the JSON format.
         const drawioRaw = String(item?.drawio ?? "").trim();
-        const drawioXml = drawioRaw ? extractDrawioXml(drawioRaw) : null;
-        if (drawioRaw && !drawioXml) {
-          errors.push(`JSON item #${idx + 1} has invalid drawio code.`);
-          return;
+        const imageWidth = clampQuestionImageWidth(item?.imageWidth);
+        let image: QuestionImage | undefined =
+          normalizeQuestionImage(item?.image) ?? undefined;
+        if (!image && drawioRaw) {
+          const drawioXml =
+            extractDrawioXml(drawioRaw) ??
+            assets.drawioByName?.[normalizeAssetName(drawioRaw)] ??
+            null;
+          if (!drawioXml) {
+            errors.push(`JSON item #${idx + 1} has invalid drawio code.`);
+            return;
+          }
+          if (drawioXml.length > DRAWIO_XML_MAX_LENGTH) {
+            errors.push(
+              `JSON item #${idx + 1} has drawio code that is too large.`
+            );
+            return;
+          }
+          image = toDrawioImage(drawioXml, imageWidth);
         }
-        if (drawioXml && drawioXml.length > DRAWIO_XML_MAX_LENGTH) {
-          errors.push(`JSON item #${idx + 1} has drawio code that is too large.`);
-          return;
-        }
-        const image = drawioXml ? toDrawioImage(drawioXml) : undefined;
+
+        const hasCode = qText.includes(CODE_FENCE);
 
         if (qType === "MULTIPLE_CHOICE") {
           const ansKey = ansRaw.toUpperCase() as QuizOptionKey;
@@ -992,6 +1792,7 @@ export function parseBulkQuizQuestions(
               explanation: explanation || undefined,
               difficulty: diff,
               image,
+              hasCode,
             });
           }
         } else {
@@ -1008,283 +1809,220 @@ export function parseBulkQuizQuestions(
               explanation: explanation || undefined,
               difficulty: diff,
               image,
+              hasCode,
             });
           }
         }
       });
 
-      return { questions, errors };
+      return { questions, errors, groupCount: 0 };
     } catch {
-      return { questions: [], errors: ["Invalid JSON format."] };
+      return { questions: [], errors: ["Invalid JSON format."], groupCount: 0 };
     }
   }
 
-  const { text: bulkText, diagrams } = extractBulkDiagrams(trimmed);
-  if (/<\/?(?:mxfile|mxGraphModel|mxCell)\b/i.test(bulkText)) {
+  const normalized = trimmed.replace(/\r\n?/g, "\n");
+  const { text: withoutXml, diagrams } = extractBulkDiagrams(normalized);
+  if (/<\/?(?:mxfile|mxGraphModel|mxCell)\b/i.test(withoutXml)) {
     return {
       questions: [],
       errors: [
         "Drawio code is incomplete. Paste everything from <mxfile> to </mxfile> (or <mxGraphModel> to </mxGraphModel>).",
       ],
+      groupCount: 0,
     };
   }
 
-  const drawioMetaRegex = /^Drawio:\s*(?:#(\d+))?$/i;
-  const optionLineRegex = /^(\*)?\s*\(?([ABCD])\)?(\*)?\s*[.):\-]\s*(.+)$/i;
-  const parenOptionLineRegex = /^(\*)?\s*\(([ABCD])\)\s+(.+)$/i;
-  const answerMetaRegex =
-    /^(?:Answer|Correct(?:\s+Answer)?|Target|Kanji|Đáp\s*án)\s*[:=]\s*(.+)$/i;
-  const explanationMetaRegex = /^(?:Explanation|Explain|Note|Giải\s*thích)\s*[:=]\s*(.+)$/i;
-  const explicitQuestionHeaderRegex =
-    /^(?:\[(?:Easy|Medium|Hard|Handwriting|Handwritting|Write|Kanji|Text[\s_-]?Input|Input|Text|Multiple[\s_-]?Choice|MCQ|Choice|Critical|Knockout)\]|(?:Q|Question|Câu|Bài)\s*\d*\s*[:.)]|\d+\s*[:.)])/i;
+  const { cleanedText, answerMap } = extractAnswerKeyBlock(withoutXml);
 
-  const isOptionOrMetaLine = (line: string) =>
-    optionLineRegex.test(line) ||
-    parenOptionLineRegex.test(line) ||
-    answerMetaRegex.test(line) ||
-    explanationMetaRegex.test(line) ||
-    drawioMetaRegex.test(line);
-
-  const blocks: string[][] = [];
-  let currentLines: string[] = [];
-  let hasSeenBodyLines = false;
-  let hadBlankLineBefore = false;
-
-  for (const rawLine of bulkText.split(/\r?\n/)) {
-    const line = rawLine.trim();
-    if (!line || /^[-=]{3,}$/.test(line)) {
-      if (currentLines.length > 0) {
-        hadBlankLineBefore = true;
+  const segments: Array<
+    | { kind: "plain"; text: string }
+    | {
+        kind: "group";
+        title: string;
+        difficulty: QuizDifficultyLevel;
+        text: string;
       }
-      continue;
+  > = [];
+  const errors: string[] = [];
+
+  {
+    const lines = cleanedText.split("\n");
+    let buffer: string[] = [];
+    let inGroup = false;
+    let groupTitle = "";
+    let groupDifficulty: QuizDifficultyLevel = defaultDifficulty;
+    let inCode = false;
+
+    const flushPlain = () => {
+      const joined = buffer.join("\n").trim();
+      if (joined) segments.push({ kind: "plain", text: joined });
+      buffer = [];
+    };
+
+    for (const line of lines) {
+      const lineTrimmed = line.trim();
+
+      if (lineTrimmed.startsWith(CODE_FENCE)) {
+        inCode = !inCode;
+        buffer.push(line);
+        continue;
+      }
+
+      if (!inCode) {
+        const groupOpen = lineTrimmed.match(
+          /^\[Group(?:\s*:\s*([^\]]+))?\](?:\[(Easy|Medium|Hard)\])?$/i
+        );
+        if (groupOpen) {
+          if (inGroup) {
+            errors.push("Nested [Group] blocks are not supported.");
+            continue;
+          }
+          flushPlain();
+          inGroup = true;
+          groupTitle = (groupOpen[1] ?? "").trim();
+          const diffTag = groupOpen[2];
+          groupDifficulty = diffTag
+            ? ((diffTag.charAt(0).toUpperCase() +
+                diffTag.slice(1).toLowerCase()) as QuizDifficultyLevel)
+            : defaultDifficulty;
+          continue;
+        }
+
+        if (/^\[\/Group\]$/i.test(lineTrimmed)) {
+          if (!inGroup) {
+            errors.push("Found [/Group] without matching [Group].");
+            continue;
+          }
+          segments.push({
+            kind: "group",
+            title: groupTitle,
+            difficulty: groupDifficulty,
+            text: buffer.join("\n").trim(),
+          });
+          buffer = [];
+          inGroup = false;
+          groupTitle = "";
+          groupDifficulty = defaultDifficulty;
+          continue;
+        }
+      }
+
+      buffer.push(line);
     }
 
-    const isMetaOrOption = isOptionOrMetaLine(line);
-    const startsNewQuestion =
-      currentLines.length > 0 &&
-      !isMetaOrOption &&
-      (hasSeenBodyLines ||
-        (hadBlankLineBefore && explicitQuestionHeaderRegex.test(line)));
-
-    if (startsNewQuestion) {
-      blocks.push(currentLines);
-      currentLines = [line];
-      hasSeenBodyLines = false;
-      hadBlankLineBefore = false;
-      continue;
+    if (inGroup) {
+      errors.push("Unclosed [Group] block (missing [/Group]).");
+    } else {
+      flushPlain();
     }
-
-    currentLines.push(line);
-    if (isMetaOrOption) {
-      hasSeenBodyLines = true;
-    }
-    hadBlankLineBefore = false;
-  }
-
-  if (currentLines.length > 0) {
-    blocks.push(currentLines);
   }
 
   const questions: ParsedBulkQuestion[] = [];
-  const errors: string[] = [];
+  let groupCount = 0;
+  let seqIndex = 0;
 
-  blocks.forEach((lines, idx) => {
-    if (lines.length < 2) {
-      errors.push(`Block #${idx + 1} is incomplete.`);
-      return;
+  for (const seg of segments) {
+    if (seg.kind === "plain") {
+      const { blocks, errors: splitErrs } = splitQuestionBlocks(seg.text);
+      errors.push(...splitErrs);
+      for (const blockLines of blocks) {
+        seqIndex++;
+        const { question, errors: qErrs } = parseSingleBulkQuestion({
+          lines: blockLines,
+          seqIndex,
+          defaultDifficulty,
+          defaultQuestionType,
+          diagrams,
+          assets,
+          answerMap,
+        });
+        errors.push(...qErrs);
+        if (question) questions.push(question);
+      }
+      continue;
     }
 
-    const bodyStartIndex = lines.findIndex((line, i) => i > 0 && isOptionOrMetaLine(line));
-    if (bodyStartIndex === -1) {
-      errors.push(`Block #${idx + 1} is incomplete.`);
-      return;
-    }
+    groupCount++;
+    const groupId = `group-${groupCount}`;
+    const groupLabel = seg.title ? `Group "${seg.title}"` : `Group #${groupCount}`;
 
-    // 2026-12-24: Swap "Drawio: #n" markers back for the diagram they stand for.
-    const drawioMatches = lines
-      .map((line) => line.match(drawioMetaRegex))
-      .filter((match) => match !== null);
-    if (drawioMatches.length > 1) {
-      errors.push(`Block #${idx + 1} can only have one drawio image.`);
-      return;
-    }
-    let image: QuestionImage | undefined;
-    if (drawioMatches.length === 1) {
-      const xml = diagrams[Number(drawioMatches[0][1]) - 1];
-      if (!xml) {
-        errors.push(`Block #${idx + 1} has no code after "Drawio:".`);
-        return;
-      }
-      if (xml.length > DRAWIO_XML_MAX_LENGTH) {
-        errors.push(`Block #${idx + 1} has drawio code that is too large.`);
-        return;
-      }
-      image = toDrawioImage(xml);
-    }
-
-    let questionLine = lines.slice(0, bodyStartIndex).join("\n").trim();
-    let difficulty: QuizDifficultyLevel = defaultDifficulty;
-    let questionType: QuestionType = defaultQuestionType;
-    let hasExplicitTypeTag = false;
-    let isCritical = false;
-
-    // Parse leading tags like [Easy], [Handwriting], [Text Input], [MCQ], [Critical]
-    let tagMatched = true;
-    while (tagMatched) {
-      tagMatched = false;
-      const diffMatch = questionLine.match(/^\[(Easy|Medium|Hard)\]\s*([\s\S]+)$/i);
-      if (diffMatch) {
-        const matchedLevel =
-          diffMatch[1].charAt(0).toUpperCase() +
-          diffMatch[1].slice(1).toLowerCase();
-        if (QUIZ_DIFFICULTIES.includes(matchedLevel as QuizDifficultyLevel)) {
-          difficulty = matchedLevel as QuizDifficultyLevel;
-        }
-        questionLine = diffMatch[2].trim();
-        tagMatched = true;
-        continue;
-      }
-
-      const typeMatch = questionLine.match(
-        /^\[(Handwriting|Handwritting|Write|Kanji|Text[\s_-]?Input|Input|Text|Multiple[\s_-]?Choice|MCQ|Choice)\]\s*([\s\S]+)$/i
-      );
-      if (typeMatch) {
-        questionType = normalizeBulkQuestionType(typeMatch[1], defaultQuestionType);
-        hasExplicitTypeTag = true;
-        questionLine = typeMatch[2].trim();
-        tagMatched = true;
-        continue;
-      }
-
-      const critMatch = questionLine.match(/^\[(Critical|Knockout)\]\s*([\s\S]+)$/i);
-      if (critMatch) {
-        isCritical = true;
-        questionLine = critMatch[2].trim();
-        tagMatched = true;
-      }
-    }
-
-    questionLine = questionLine
-      .replace(/^((?:Q|Question|Câu|Bài)\s*\d*[:.)]\s*|\d+[:.)]\s*)/i, "")
-      .trim();
-
-    if (!hasExplicitTypeTag && questionType !== "MULTIPLE_CHOICE") {
-      const hasMcqOptions = lines
-        .slice(bodyStartIndex)
-        .some((line) => optionLineRegex.test(line) || parenOptionLineRegex.test(line));
-      if (hasMcqOptions) {
-        questionType = "MULTIPLE_CHOICE";
-      }
-    }
-
-    if (questionType !== "MULTIPLE_CHOICE") {
-      let targetAnswer = "";
-      let explanation: string | undefined;
-
-      for (let i = bodyStartIndex; i < lines.length; i++) {
-        const line = lines[i];
-        const ansMatch = line.match(answerMetaRegex);
-        if (ansMatch) {
-          targetAnswer = ansMatch[1].trim();
+    const segLines = seg.text.split("\n");
+    let sepIndex = -1;
+    {
+      let inCode = false;
+      for (let i = 0; i < segLines.length; i++) {
+        const t = segLines[i].trim();
+        if (t.startsWith(CODE_FENCE)) {
+          inCode = !inCode;
           continue;
         }
-        const expMatch = line.match(explanationMetaRegex);
-        if (expMatch) {
-          explanation = expMatch[1].trim();
+        if (!inCode && /^[-=]{3,}$/.test(t)) {
+          sepIndex = i;
+          break;
         }
       }
+    }
 
-      if (!questionLine || !targetAnswer) {
-        errors.push(
-          `Block #${idx + 1} requires a question line and "Answer: ...".`
-        );
-        return;
+    let headerLines: string[] = [];
+    let questionBlocks: string[][] = [];
+
+    if (sepIndex !== -1) {
+      headerLines = segLines.slice(0, sepIndex);
+      const bodyText = segLines.slice(sepIndex + 1).join("\n").trim();
+      const { blocks, errors: splitErrs } = splitQuestionBlocks(bodyText);
+      errors.push(...splitErrs);
+      questionBlocks = blocks;
+    } else {
+      const { blocks, errors: splitErrs } = splitQuestionBlocks(seg.text);
+      errors.push(...splitErrs);
+      let foundFirstQuestion = false;
+      for (const blockLines of blocks) {
+        if (!foundFirstQuestion && !blockHasQuestionBody(blockLines)) {
+          if (headerLines.length > 0) headerLines.push("");
+          headerLines.push(...blockLines);
+        } else {
+          foundFirstQuestion = true;
+          questionBlocks.push(blockLines);
+        }
       }
+    }
 
-      questions.push({
-        questionType,
-        questionText: questionLine,
-        correctAnswer: targetAnswer,
-        isCritical,
-        explanation,
-        difficulty,
-        image,
+    if (questionBlocks.length === 0) {
+      errors.push(`${groupLabel} has no questions inside.`);
+      continue;
+    }
+
+    const {
+      contextText,
+      sharedImage,
+      errors: headerErrs,
+    } = parseGroupHeader(headerLines, seg.title, diagrams, assets, groupLabel);
+    errors.push(...headerErrs);
+
+    for (const blockLines of questionBlocks) {
+      seqIndex++;
+      const { question, errors: qErrs } = parseSingleBulkQuestion({
+        lines: blockLines,
+        seqIndex,
+        defaultDifficulty: seg.difficulty,
+        defaultQuestionType,
+        diagrams,
+        assets,
+        answerMap,
+        groupContext: {
+          groupId,
+          groupTitle: seg.title,
+          contextText,
+          sharedImage,
+        },
       });
-      return;
+      errors.push(...qErrs);
+      if (question) questions.push(question);
     }
+  }
 
-    const options: Partial<QuizOptionsMap> = {};
-    let correctAnswer: QuizOptionKey | null = null;
-    let explanation: string | undefined;
-
-    for (let i = bodyStartIndex; i < lines.length; i++) {
-      const line = lines[i];
-
-      const answerLineMatch = line.match(
-        /^(?:Answer|Correct(?:\s+Answer)?|Đáp\s*án)\s*[:=]\s*([ABCD])\b/i
-      );
-      if (answerLineMatch) {
-        correctAnswer = answerLineMatch[1].toUpperCase() as QuizOptionKey;
-        continue;
-      }
-
-      const explanationMatch = line.match(explanationMetaRegex);
-      if (explanationMatch) {
-        explanation = explanationMatch[1].trim();
-        continue;
-      }
-
-      const optMatch = line.match(optionLineRegex);
-      if (optMatch) {
-        const isStarred = Boolean(optMatch[1] || optMatch[3]);
-        const key = optMatch[2].toUpperCase() as QuizOptionKey;
-        const text = optMatch[4].trim();
-        options[key] = text;
-        if (isStarred) {
-          correctAnswer = key;
-        }
-        continue;
-      }
-
-      const parenOptMatch = line.match(parenOptionLineRegex);
-      if (parenOptMatch) {
-        const isStarred = Boolean(parenOptMatch[1]);
-        const key = parenOptMatch[2].toUpperCase() as QuizOptionKey;
-        const text = parenOptMatch[3].trim();
-        options[key] = text;
-        if (isStarred) {
-          correctAnswer = key;
-        }
-      }
-    }
-
-    if (
-      !questionLine ||
-      !options.A ||
-      !options.B ||
-      !options.C ||
-      !options.D ||
-      !correctAnswer
-    ) {
-      errors.push(
-        `Block #${idx + 1} must include options A-D and mark the correct option with * (e.g. *B. ...).`
-      );
-      return;
-    }
-
-    questions.push({
-      questionType: "MULTIPLE_CHOICE",
-      questionText: questionLine,
-      options: options as QuizOptionsMap,
-      correctAnswer,
-      isCritical,
-      explanation,
-      difficulty,
-      image,
-    });
-  });
-
-  return { questions, errors };
+  return { questions, errors, groupCount };
 }
 
 export const DEMO_QUIZLET_IMPORT_SAMPLE = `[Easy] Which principle does a Stack data structure follow?
@@ -1703,7 +2441,6 @@ export function simulateLearnerProfiles(
   const sourceQuizzes = isFallbackDemo ? FALLBACK_SIM_QUIZZES : playable;
   const orderedQuizzes = computeTopologicalTiers(sourceQuizzes).flat();
 
-  // 1. Static Baseline (non-adaptive linear Medium delivery)
   const baselineSteps: ProfileStepTrace[] = orderedQuizzes.map((q, idx) => {
     const qTotal = Math.max(
       1,
@@ -1724,7 +2461,6 @@ export function simulateLearnerProfiles(
     };
   });
 
-  // 2. Profile A — Developing Learner (Scaffolding & Remediation)
   const strugglingMastery = new Map<string, MasterySnapshot>();
   const strugglingSteps: ProfileStepTrace[] = [];
   let remediationCount = 0;
@@ -1826,7 +2562,6 @@ export function simulateLearnerProfiles(
     }
   }
 
-  // 3. Profile B — High-Mastery Learner (Fast-Track to Hard)
   const advancedMastery = new Map<string, MasterySnapshot>();
   const advancedSteps: ProfileStepTrace[] = [];
   let fastTrackCount = 0;

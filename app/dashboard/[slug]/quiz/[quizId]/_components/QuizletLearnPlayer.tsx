@@ -1,6 +1,8 @@
 "use client";
 
 import { QuizPlaySessionData } from "@/app/data/quiz/get-student-quiz-data";
+import { PromptText } from "@/components/quiz/PromptText";
+import { QuestionImageView } from "@/components/quiz/QuestionImageView";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
@@ -20,8 +22,6 @@ import {
   QuizDifficultyLevel,
   QuizOptionKey,
 } from "@/lib/adaptive-quiz";
-import { PromptText } from "@/components/quiz/PromptText";
-import { QuestionImageView } from "@/components/quiz/QuestionImageView";
 import { cn } from "@/lib/utils";
 import {
   ArrowLeft,
@@ -480,9 +480,12 @@ export function QuizletLearnPlayer({
                     )}
                   </div>
 
-                  <p className="font-medium">
-                    <PromptText text={q.questionText} />
-                  </p>
+                  <div className="font-medium">
+                    <PromptText
+                      text={q.questionText}
+                      enableUnderline={!qIsMcq}
+                    />
+                  </div>
                   {q.image && <QuestionImageView image={q.image} />}
 
                   <div className="text-xs space-y-1.5 pt-1">
@@ -585,9 +588,12 @@ export function QuizletLearnPlayer({
               {currentQuestion.difficulty}
             </Badge>
           </div>
-          <p className="text-lg font-semibold leading-relaxed text-foreground">
-            <PromptText text={currentQuestion.questionText} />
-          </p>
+          <div className="text-lg font-semibold leading-relaxed text-foreground">
+            <PromptText
+              text={currentQuestion.questionText}
+              enableUnderline={!isMcq}
+            />
+          </div>
           {/* 2026-12-24: Optional question image, sized by the author. */}
           {currentQuestion.image && (
             <QuestionImageView

@@ -1,10 +1,10 @@
 import { getQuizAttemptReviewData } from "@/app/data/quiz/get-student-quiz-data";
+import { PromptText } from "@/components/quiz/PromptText";
+import { QuestionImageView } from "@/components/quiz/QuestionImageView";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { QUIZ_OPTION_KEYS, QuizDifficultyLevel } from "@/lib/adaptive-quiz";
-import { PromptText } from "@/components/quiz/PromptText";
-import { QuestionImageView } from "@/components/quiz/QuestionImageView";
 import { cn } from "@/lib/utils";
 import {
   ArrowLeft,
@@ -153,9 +153,12 @@ export default async function QuizAttemptReviewPage({
                     )}
                   </div>
 
-                  <p className="font-medium leading-snug">
-                    <PromptText text={item.questionText} />
-                  </p>
+                  <div className="font-medium leading-snug">
+                    <PromptText
+                      text={item.questionText}
+                      enableUnderline={!isMcq}
+                    />
+                  </div>
                   {item.image && <QuestionImageView image={item.image} />}
 
                   {isMcq ? (
