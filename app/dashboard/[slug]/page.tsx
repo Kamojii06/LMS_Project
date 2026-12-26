@@ -28,7 +28,7 @@ export default async function DashboardCourseEntryPage({
       }
     }
 
-    if (ch.chapterQuiz) {
+    if (ch.chapterQuiz && ch.chapterQuiz.blocksNextChapter) {
       const chapterPassed = ch.chapterQuiz.completed;
       if (!chapterPassed) {
         redirect(`/dashboard/${course.slug}/quiz/${ch.chapterQuiz.id}`);

@@ -36,6 +36,7 @@ export async function adminGetCourse(id: string) {
               title: true,
               passCount: true,
               questionCount: true,
+              blocksNextChapter: true,
             },
           },
           lessons: {
@@ -53,6 +54,10 @@ export async function adminGetCourse(id: string) {
                 where: { isChapterQuiz: false },
                 select: {
                   id: true,
+                  questions: {
+                    where: { includeInFinal: true },
+                    select: { id: true },
+                  },
                   _count: {
                     select: {
                       questions: true,

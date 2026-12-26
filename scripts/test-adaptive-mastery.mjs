@@ -5,28 +5,37 @@ import {
   computeQuizUnlockStatus,
   computeRequiredCorrectCount,
   computeTopologicalTiers,
+  DEMO_CLOZE_DRAG_IMPORT_SAMPLE,
   DEMO_HANDWRITING_IMPORT_SAMPLE,
   DEMO_MIXED_IMPORT_SAMPLE,
   DEMO_QUIZLET_IMPORT_SAMPLE,
   DEMO_STAR_ORDER_IMPORT_SAMPLE,
   DEMO_TEXT_INPUT_IMPORT_SAMPLE,
+  ensureClozeWordBankIncludesAnswers,
   evaluateAdaptiveTransition,
+  evaluateClozeAnswers,
   evaluateHandwritingRecognition,
+  extractClozeDistractors,
+  formatClozeAnswerSummary,
   formatStarOrderSentence,
   formatStarOrderSequence,
   hasPrerequisiteCycle,
+  isClozeAnswerCorrect,
   isScorePassingChapterRatio,
   isStarOrderAnswerCorrect,
   isTextAnswerCorrect,
   normalizeAttemptAnswers,
+  normalizeClozeAnswers,
   normalizeQuestionImage,
   normalizeStarOrderAnswer,
   parseBulkQuizQuestions,
+  parseClozePrompt,
   parseFuriganaParts,
   parsePromptSegments,
   parseStarOrderPrompt,
   resolveActiveDifficulty,
   sampleAdaptiveQuestions,
+  serializeClozeAnswers,
   simulateLearnerProfiles,
   splitTargetCharacters,
 } from "../lib/adaptive-quiz.ts";
@@ -772,5 +781,195 @@ D. 4
 Answer: A B C`);
 assert.equal(starInvalidParsed.questions.length, 0);
 assert.equal(starInvalidParsed.errors.length, 1);
+
+console.log("8. Testing Cloze Drag (CLOZE_DRAG), [Final] Pinning & Bulk Import...");
+const textbookPassage =
+  "（ある学生、Cさんの意見）私は最近、曲が気に【① ___】いる。しかし、何の② ___ っけ？\n\n【重要】これはメモです。メディア・【⑩ ___】と考え、判断する【⑩ ___】のことだ。⑬ ___ 思われる。";
+const clozeParsedPrompt = parseClozePrompt(textbookPassage);
+assert.equal(clozeParsedPrompt.blanks.length, 5);
+assert.deepEqual(
+  clozeParsedPrompt.blanks.map((b) => ({
+    index: b.index,
+    label: b.label,
+    kind: b.kind,
+  })),
+  [
+    { index: 0, label: "①", kind: "vocab" },
+    { index: 1, label: "②", kind: "grammar" },
+    { index: 2, label: "⑩", kind: "vocab" },
+    { index: 3, label: "⑩", kind: "vocab" },
+    { index: 4, label: "⑬", kind: "grammar" },
+  ]
+);
+assert.ok(clozeParsedPrompt.segments.some((s) => s.includes("【重要】")));
+
+const clozeExpected = serializeClozeAnswers([
+  "入って",
+  "CMだ",
+  "リテラシー",
+  "リテラシー",
+  "大切だと",
+]);
+assert.equal(
+  isClozeAnswerCorrect(
+    JSON.stringify(["入って", "CMだ", "リテラシー", "リテラシー", "大切だと"]),
+    clozeExpected
+  ),
+  true
+);
+const clozeEmptySlotEval = evaluateClozeAnswers(
+  JSON.stringify(["入って", "", "リテラシー", "リテラシー", "大切だと"]),
+  clozeExpected
+);
+assert.equal(clozeEmptySlotEval.isCorrect, false);
+assert.equal(clozeEmptySlotEval.correctCount, 4);
+assert.deepEqual(clozeEmptySlotEval.slotResults, [true, false, true, true, true]);
+assert.equal(
+  isClozeAnswerCorrect(
+    JSON.stringify(["hello", "world"]),
+    JSON.stringify(["Hello", "World"])
+  ),
+  true
+);
+
+const dupBank = ensureClozeWordBankIncludesAnswers(
+  ["リテラシー", "リテラシー", "CMだ"],
+  ["リテラシー", "CMだ", "忘れて"]
+);
+assert.equal(dupBank.filter((w) => w === "リテラシー").length, 2);
+assert.deepEqual(
+  extractClozeDistractors(["リテラシー", "リテラシー", "CMだ"], dupBank),
+  ["忘れて"]
+);
+assert.equal(
+  formatClozeAnswerSummary(clozeExpected, textbookPassage),
+  "① 入って · ② CMだ · ⑩ リテラシー · ⑩ リテラシー · ⑬ 大切だと"
+);
+
+const demoClozeParsed = parseBulkQuizQuestions(DEMO_CLOZE_DRAG_IMPORT_SAMPLE);
+assert.equal(demoClozeParsed.errors.length, 0);
+assert.equal(demoClozeParsed.questions.length, 1);
+assert.equal(demoClozeParsed.questions[0].questionType, "CLOZE_DRAG");
+assert.equal(demoClozeParsed.questions[0].includeInFinal, true);
+assert.ok(demoClozeParsed.questions[0].questionText.includes("\n\n"));
+assert.equal(
+  normalizeClozeAnswers(demoClozeParsed.questions[0].correctAnswer).length,
+  5
+);
+assert.equal(demoClozeParsed.questions[0].wordBank.length, 6);
+
+const clozeDistractorBulk = parseBulkQuizQuestions(`[Medium][Cloze][Final] 今日は【① ___】で② ___ 行く。
+Distractors: 雨 | 帰る
+Answers: 1. 晴れ | 2. 学校に
+Explanation: Basic passage test.`);
+assert.equal(clozeDistractorBulk.errors.length, 0);
+assert.equal(clozeDistractorBulk.questions.length, 1);
+assert.deepEqual(
+  normalizeClozeAnswers(clozeDistractorBulk.questions[0].correctAnswer),
+  ["晴れ", "学校に"]
+);
+assert.deepEqual(clozeDistractorBulk.questions[0].wordBank, [
+  "晴れ",
+  "学校に",
+  "雨",
+  "帰る",
+]);
+
+const clozeMismatchBulk = parseBulkQuizQuestions(`[Easy][Cloze] 【① ___】と② ___。
+Answers: only_one`);
+assert.equal(clozeMismatchBulk.questions.length, 0);
+assert.equal(clozeMismatchBulk.errors.length, 1);
+
+const clozeJsonBulk = parseBulkQuizQuestions(
+  JSON.stringify([
+    {
+      questionType: "CLOZE_DRAG",
+      questionText: "JSON 【① ___】 and ② ___",
+      correctAnswer: ["alpha", "beta"],
+      distractors: ["gamma"],
+      difficulty: "Hard",
+      includeInFinal: true,
+    },
+  ])
+);
+assert.equal(clozeJsonBulk.errors.length, 0);
+assert.equal(clozeJsonBulk.questions[0].questionType, "CLOZE_DRAG");
+assert.equal(clozeJsonBulk.questions[0].includeInFinal, true);
+assert.deepEqual(clozeJsonBulk.questions[0].wordBank, [
+  "alpha",
+  "beta",
+  "gamma",
+]);
+
+const finalTagsBulk = parseBulkQuizQuestions(`[Easy][Final] MCQ with final tag?
+*A. One
+B. Two
+C. Three
+D. Four
+
+[Hard][Star Order][Final] ___ ___ ★ ___ 。
+A. a
+B. b
+C. c
+D. d
+Answer: B D A C`);
+assert.equal(finalTagsBulk.errors.length, 0);
+assert.equal(finalTagsBulk.questions.length, 2);
+assert.equal(finalTagsBulk.questions[0].includeInFinal, true);
+assert.equal(finalTagsBulk.questions[1].includeInFinal, true);
+assert.equal(finalTagsBulk.questions[1].questionType, "STAR_ORDER");
+
+const pinPool = [
+  ...Array.from({ length: 12 }, (_, i) => ({
+    id: `easy-${i}`,
+    difficulty: "Easy",
+    includeInFinal: false,
+  })),
+  ...Array.from({ length: 12 }, (_, i) => ({
+    id: `med-${i}`,
+    difficulty: "Medium",
+    includeInFinal: false,
+  })),
+  ...Array.from({ length: 12 }, (_, i) => ({
+    id: `hard-${i}`,
+    difficulty: "Hard",
+    includeInFinal: false,
+  })),
+  { id: "pinned-1", difficulty: "Hard", includeInFinal: true },
+  { id: "pinned-2", difficulty: "Medium", includeInFinal: true },
+];
+
+for (let run = 0; run < 20; run++) {
+  const sampledFinal = sampleAdaptiveQuestions(pinPool, "Easy", 10, {
+    prioritizeFinalPinned: true,
+  });
+  assert.equal(sampledFinal.length, 10);
+  const ids = new Set(sampledFinal.map((q) => q.id));
+  assert.ok(ids.has("pinned-1"), "pinned-1 must always appear in final quiz");
+  assert.ok(ids.has("pinned-2"), "pinned-2 must always appear in final quiz");
+}
+
+const overPinnedPool = [
+  ...Array.from({ length: 5 }, (_, i) => ({
+    id: `pin-${i}`,
+    difficulty: "Hard",
+    includeInFinal: true,
+  })),
+  ...Array.from({ length: 5 }, (_, i) => ({
+    id: `reg-${i}`,
+    difficulty: "Easy",
+    includeInFinal: false,
+  })),
+];
+const sampledOverPinned = sampleAdaptiveQuestions(overPinnedPool, "Medium", 3, {
+  prioritizeFinalPinned: true,
+});
+assert.equal(sampledOverPinned.length, 5);
+for (let i = 0; i < 5; i++) {
+  assert.ok(sampledOverPinned.some((q) => q.id === `pin-${i}`));
+}
+
+const normalDefaultSample = sampleAdaptiveQuestions(overPinnedPool, "Easy", 3);
+assert.equal(normalDefaultSample.length, 3);
 
 console.log("ALL DIRECTION 3 ADAPTIVE MASTERY TESTS PASSED 100%!");

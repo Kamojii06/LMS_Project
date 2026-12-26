@@ -11,6 +11,7 @@ export const QUESTION_TYPES = [
   "HANDWRITING",
   "TEXT_INPUT",
   "STAR_ORDER",
+  "CLOZE_DRAG",
 ] as const;
 export type QuestionType = (typeof QUESTION_TYPES)[number];
 
@@ -321,6 +322,262 @@ export function parseStarOrderPrompt(prompt: string): ParsedStarOrderPrompt {
   };
 }
 
+export interface ClozeBlankToken {
+  index: number;
+  label: string;
+  kind: "vocab" | "grammar";
+  raw: string;
+}
+
+export interface ParsedClozePrompt {
+  contextText: string | null;
+  mainText: string;
+  segments: string[];
+  blanks: ClozeBlankToken[];
+}
+
+// Matches bracketed vocab blanks (【① ___】, 【1】, 【___】) and plain grammar
+// blanks (② ___, (2) ___, {{1}}, ___). Deliberately never matches plain words
+// inside 【...】 like 【重要】.
+const CLOZE_BLANK_TOKEN_REGEX =
+  /【\s*([①-⑳]|\d{1,2})\s*[_＿—─…\s]*】|【\s*[_＿—─]{1,}\s*】|([①-⑳])\s*[_＿—─]{1,}|[（(]\s*(\d{1,2})\s*[）)]\s*[_＿—─]{1,}|\{\{\s*([①-⑳]|\d{1,2})?\s*\}\}|(?<![A-Za-z0-9_])(?:_{2,}|＿{2,}|[—─]{2,})(?![A-Za-z0-9_])/g;
+
+export function parseClozePrompt(prompt: string): ParsedClozePrompt {
+  if (!prompt) {
+    return {
+      contextText: null,
+      mainText: "",
+      segments: [""],
+      blanks: [],
+    };
+  }
+
+  let contextText: string | null = null;
+  let mainText = prompt;
+  const ctxMatch = prompt.match(/^:::context\n([\s\S]*?)\n:::\s*/);
+  if (ctxMatch) {
+    contextText = ctxMatch[1];
+    mainText = prompt.slice(ctxMatch[0].length);
+  }
+
+  const regex = new RegExp(CLOZE_BLANK_TOKEN_REGEX.source, "g");
+  const segments: string[] = [];
+  const blanks: ClozeBlankToken[] = [];
+  let cursor = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = regex.exec(mainText)) !== null) {
+    const raw = match[0];
+    const isVocabBracket = raw.startsWith("【");
+    const explicitLabel = match[1] ?? match[2] ?? match[3] ?? match[4] ?? "";
+    const index = blanks.length;
+
+    segments.push(mainText.slice(cursor, match.index));
+    blanks.push({
+      index,
+      label: explicitLabel || String(index + 1),
+      kind: isVocabBracket ? "vocab" : "grammar",
+      raw,
+    });
+    cursor = regex.lastIndex;
+  }
+
+  segments.push(mainText.slice(cursor));
+
+  return {
+    contextText,
+    mainText,
+    segments,
+    blanks,
+  };
+}
+
+export function stripClozeAnswerPrefix(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  const stripped = trimmed.replace(
+    /^(?:【\s*(?:[①-⑳]|\d{1,2})\s*】\s*[:.)\-]?\s*|[①-⑳]\s*[:.)\-]?\s*|\(\s*\d{1,2}\s*\)\s*[:.)\-]?\s*|（\s*\d{1,2}\s*）\s*[:.)\-]?\s*|\d{1,2}\s*[:.)\-]\s+)/,
+    ""
+  );
+  return stripped.trim() || trimmed;
+}
+
+function parseRawClozeListPreserveEmpty(raw: unknown): string[] {
+  if (Array.isArray(raw)) {
+    return raw.map((item) => String(item ?? "").trim());
+  }
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (!trimmed) return [];
+    if (trimmed.startsWith("[")) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) {
+          return parsed.map((item) => String(item ?? "").trim());
+        }
+      } catch {
+        // Fall through to pipe-delimited parsing
+      }
+    }
+    return trimmed
+      .split(/[|｜]/)
+      .map((part) => stripClozeAnswerPrefix(part));
+  }
+  return [];
+}
+
+export function normalizeClozeAnswers(raw: unknown): string[] {
+  return parseRawClozeListPreserveEmpty(raw).filter((item) => item.length > 0);
+}
+
+export function serializeClozeAnswers(answers: string[]): string {
+  return JSON.stringify(answers.map((a) => a.trim()));
+}
+
+function getPrimaryClozeChipLabel(answer: string): string {
+  const trimmed = answer.trim();
+  if (!trimmed) return "";
+  const firstVariant = trimmed
+    .split(/[|｜]/)
+    .map((v) => v.trim())
+    .find(Boolean);
+  return firstVariant ?? trimmed;
+}
+
+export function ensureClozeWordBankIncludesAnswers(
+  answers: string[],
+  rawBank: string[]
+): string[] {
+  const cleanedBank = rawBank.map((w) => w.trim()).filter(Boolean);
+  const availableCounts = new Map<string, number>();
+
+  for (const word of cleanedBank) {
+    const key = normalizeTextAnswer(word);
+    availableCounts.set(key, (availableCounts.get(key) ?? 0) + 1);
+  }
+
+  const missing: string[] = [];
+  for (const ans of answers) {
+    const chip = getPrimaryClozeChipLabel(ans);
+    if (!chip) continue;
+    const key = normalizeTextAnswer(chip);
+    const remaining = availableCounts.get(key) ?? 0;
+    if (remaining > 0) {
+      availableCounts.set(key, remaining - 1);
+    } else {
+      missing.push(chip);
+    }
+  }
+
+  return [...cleanedBank, ...missing];
+}
+
+export function normalizeClozeWordBank(
+  rawOptions: unknown,
+  fallbackCorrectAnswer?: string
+): string[] {
+  let bank: string[] = [];
+  if (rawOptions && typeof rawOptions === "object" && !Array.isArray(rawOptions)) {
+    const obj = rawOptions as Record<string, unknown>;
+    if (Array.isArray(obj.bank)) {
+      bank = obj.bank.map((item) => String(item ?? "").trim()).filter(Boolean);
+    }
+  } else if (Array.isArray(rawOptions)) {
+    bank = rawOptions.map((item) => String(item ?? "").trim()).filter(Boolean);
+  }
+
+  if (fallbackCorrectAnswer !== undefined) {
+    return ensureClozeWordBankIncludesAnswers(
+      normalizeClozeAnswers(fallbackCorrectAnswer),
+      bank
+    );
+  }
+  return bank;
+}
+
+export function extractClozeDistractors(
+  answers: string[],
+  wordBank: string[]
+): string[] {
+  const needed = new Map<string, number>();
+  for (const ans of answers) {
+    const chip = getPrimaryClozeChipLabel(ans);
+    if (!chip) continue;
+    const key = normalizeTextAnswer(chip);
+    needed.set(key, (needed.get(key) ?? 0) + 1);
+  }
+
+  const distractors: string[] = [];
+  for (const word of wordBank) {
+    const trimmed = word.trim();
+    if (!trimmed) continue;
+    const key = normalizeTextAnswer(trimmed);
+    const count = needed.get(key) ?? 0;
+    if (count > 0) {
+      needed.set(key, count - 1);
+    } else {
+      distractors.push(trimmed);
+    }
+  }
+  return distractors;
+}
+
+export function evaluateClozeAnswers(
+  submittedRaw: unknown,
+  expectedRaw: unknown
+): {
+  isCorrect: boolean;
+  correctCount: number;
+  totalBlanks: number;
+  slotResults: boolean[];
+  submitted: string[];
+  expected: string[];
+} {
+  const expected = normalizeClozeAnswers(expectedRaw);
+  const rawSubmitted = parseRawClozeListPreserveEmpty(submittedRaw);
+  const submitted = expected.map((_, idx) => rawSubmitted[idx] ?? "");
+
+  const slotResults = expected.map((exp, idx) => {
+    const sub = submitted[idx] ?? "";
+    if (!sub.trim()) return false;
+    return isTextAnswerCorrect(sub, exp);
+  });
+
+  const correctCount = slotResults.filter(Boolean).length;
+  const isCorrect =
+    expected.length > 0 &&
+    rawSubmitted.length === expected.length &&
+    slotResults.every(Boolean);
+
+  return {
+    isCorrect,
+    correctCount,
+    totalBlanks: expected.length,
+    slotResults,
+    submitted,
+    expected,
+  };
+}
+
+export function isClozeAnswerCorrect(
+  submittedRaw: unknown,
+  expectedRaw: unknown
+): boolean {
+  return evaluateClozeAnswers(submittedRaw, expectedRaw).isCorrect;
+}
+
+export function formatClozeAnswerSummary(
+  answersRaw: unknown,
+  prompt?: string
+): string {
+  const answers = normalizeClozeAnswers(answersRaw);
+  if (answers.length === 0) return "";
+  const blanks = prompt ? parseClozePrompt(prompt).blanks : [];
+  return answers
+    .map((ans, idx) => `${blanks[idx]?.label ?? String(idx + 1)} ${ans}`)
+    .join(" · ");
+}
+
 const LOOKALIKE_CHAR_GROUPS: string[][] = [
   ["日", "曰"],
   ["口", "ロ", "囗"],
@@ -579,6 +836,7 @@ export interface SavedAttemptAnswerItem {
   questionType: QuestionType;
   questionText: string;
   options: QuizOptionsMap;
+  wordBank?: string[];
   selectedOption?: QuizOptionKey;
   textAnswer?: string;
   correctAnswer: string;
@@ -611,11 +869,20 @@ export function normalizeAttemptAnswers(
         ? (rawType as QuestionType)
         : "MULTIPLE_CHOICE";
 
+      const correctAnswerStr = String(rec.correctAnswer ?? "A");
+
       return {
         questionId: String(rec.questionId ?? ""),
         questionType,
         questionText: String(rec.questionText ?? ""),
         options: normalizeQuizOptions(rec.options),
+        wordBank:
+          questionType === "CLOZE_DRAG"
+            ? normalizeClozeWordBank(
+                rec.wordBank ?? rec.options,
+                correctAnswerStr
+              )
+            : undefined,
         selectedOption: rec.selectedOption
           ? (String(rec.selectedOption) as QuizOptionKey)
           : questionType === "MULTIPLE_CHOICE"
@@ -625,7 +892,7 @@ export function normalizeAttemptAnswers(
           rec.textAnswer !== undefined && rec.textAnswer !== null
             ? String(rec.textAnswer)
             : undefined,
-        correctAnswer: String(rec.correctAnswer ?? "A"),
+        correctAnswer: correctAnswerStr,
         isCritical: Boolean(rec.isCritical),
         difficulty,
         explanation: rec.explanation ? String(rec.explanation) : null,
@@ -874,36 +1141,70 @@ function getSharedContextKey(item: unknown): string | null {
 }
 
 export function sampleAdaptiveQuestions<
-  T extends { id: string; difficulty: QuizDifficultyLevel }
+  T extends {
+    id: string;
+    difficulty: QuizDifficultyLevel;
+    includeInFinal?: boolean;
+  }
 >(
   allQuestions: T[],
   targetDifficulty: QuizDifficultyLevel,
-  maxTotal: number = TARGET_QUESTIONS_PER_ATTEMPT
+  maxTotal: number = TARGET_QUESTIONS_PER_ATTEMPT,
+  options?: { prioritizeFinalPinned?: boolean }
 ): T[] {
   if (allQuestions.length === 0) return [];
 
   const originalIndexById = new Map(allQuestions.map((q, idx) => [q.id, idx]));
 
+  const prioritizeFinalPinned = Boolean(options?.prioritizeFinalPinned);
+  const pinned = prioritizeFinalPinned
+    ? allQuestions.filter((q) => Boolean(q.includeInFinal))
+    : [];
+  const pool = prioritizeFinalPinned
+    ? allQuestions.filter((q) => !q.includeInFinal)
+    : allQuestions;
+
   const buckets: Record<QuizDifficultyLevel, T[]> = {
-    Easy: shuffleArray(allQuestions.filter((q) => q.difficulty === "Easy")),
-    Medium: shuffleArray(allQuestions.filter((q) => q.difficulty === "Medium")),
-    Hard: shuffleArray(allQuestions.filter((q) => q.difficulty === "Hard")),
+    Easy: shuffleArray(pool.filter((q) => q.difficulty === "Easy")),
+    Medium: shuffleArray(pool.filter((q) => q.difficulty === "Medium")),
+    Hard: shuffleArray(pool.filter((q) => q.difficulty === "Hard")),
   };
 
-  const quota = computeDifficultyQuotas(maxTotal, targetDifficulty);
   const selectedIds = new Set<string>();
   const selected: T[] = [];
+  const pinnedCounts: Record<QuizDifficultyLevel, number> = {
+    Easy: 0,
+    Medium: 0,
+    Hard: 0,
+  };
 
-  for (const level of QUIZ_DIFFICULTIES) {
-    const takeCount = Math.min(quota[level], buckets[level].length);
-    for (let i = 0; i < takeCount; i++) {
-      const q = buckets[level][i];
+  for (const q of pinned) {
+    if (!selectedIds.has(q.id)) {
       selected.push(q);
       selectedIds.add(q.id);
+      pinnedCounts[q.difficulty] += 1;
     }
   }
 
-  const desiredTotal = Math.min(maxTotal, allQuestions.length);
+  const desiredTotal = Math.min(
+    allQuestions.length,
+    Math.max(maxTotal, selected.length)
+  );
+  const quota = computeDifficultyQuotas(desiredTotal, targetDifficulty);
+
+  for (const level of QUIZ_DIFFICULTIES) {
+    const remainingForLevel = Math.max(0, quota[level] - pinnedCounts[level]);
+    const takeCount = Math.min(remainingForLevel, buckets[level].length);
+    for (let i = 0; i < takeCount; i++) {
+      if (selected.length >= desiredTotal) break;
+      const q = buckets[level][i];
+      if (!selectedIds.has(q.id)) {
+        selected.push(q);
+        selectedIds.add(q.id);
+      }
+    }
+  }
+
   if (selected.length < desiredTotal) {
     const fallbackOrder: QuizDifficultyLevel[] =
       targetDifficulty === "Easy"
@@ -1049,8 +1350,10 @@ export interface ParsedBulkQuestion {
   questionType: QuestionType;
   questionText: string;
   options?: QuizOptionsMap;
+  wordBank?: string[];
   correctAnswer: string;
   isCritical?: boolean;
+  includeInFinal?: boolean;
   explanation?: string;
   difficulty: QuizDifficultyLevel;
   image?: QuestionImage;
@@ -1124,6 +1427,20 @@ function normalizeBulkQuestionType(
   ) {
     return "STAR_ORDER";
   }
+  if (
+    normalized === "cloze" ||
+    normalized === "cloze_drag" ||
+    normalized === "clozedrag" ||
+    normalized === "word_bank" ||
+    normalized === "wordbank" ||
+    normalized === "fill" ||
+    normalized === "fill_blank" ||
+    normalized === "fillblank" ||
+    normalized === "passage" ||
+    normalized === "matome"
+  ) {
+    return "CLOZE_DRAG";
+  }
   return fallback;
 }
 
@@ -1134,12 +1451,16 @@ const BULK_IMAGE_META_REGEX =
 const BULK_WIDTH_META_REGEX = /^(?:ImageWidth|Width)\s*[:=]\s*(\d+)%?$/i;
 const BULK_OPTION_LINE_REGEX = /^(\*)?\s*\(?([ABCD])\)?(\*)?\s*[.):\-]\s*(.+)$/i;
 const BULK_PAREN_OPTION_REGEX = /^(\*)?\s*\(([ABCD])\)\s+(.+)$/i;
+const BULK_BANK_META_REGEX =
+  /^(?:Bank|Word\s*Bank|Words|Từ\s*vựng|Khung\s*từ)\s*[:=]\s*(.+)$/i;
+const BULK_DISTRACTORS_META_REGEX =
+  /^(?:Distractors?|Extra(?:\s*Words?)?|Nhiễu)\s*[:=]\s*(.+)$/i;
 const BULK_ANSWER_META_REGEX =
-  /^(?:Answer|Correct(?:\s+Answer)?|Target|Kanji|Đáp\s*án)\s*[:=]\s*(.+)$/i;
+  /^(?:Answers?|Correct(?:\s+Answers?)?|Target|Kanji|Đáp\s*án)\s*[:=]\s*(.*)$/i;
 const BULK_EXPLANATION_META_REGEX =
   /^(?:Explanation|Explain|Note|Giải\s*thích)\s*[:=]\s*(.+)$/i;
 const BULK_EXPLICIT_Q_HEADER_REGEX =
-  /^(?:\[(?:Easy|Medium|Hard|Handwriting|Handwritting|Write|Kanji|Text[\s_-]?Input|Input|Text|Multiple[\s_-]?Choice|MCQ|Choice|Star(?:[\s_-]?Order)?|★|Order|Reorder|Arrange|Critical|Knockout)\]|(?:Q|Question|Câu|Bài)\s*\d+\s*[:.)]|\d+\s*[:.)]\s+)/i;
+  /^(?:\[(?:Easy|Medium|Hard|Handwriting|Handwritting|Write|Kanji|Text[\s_-]?Input|Input|Text|Multiple[\s_-]?Choice|MCQ|Choice|Star(?:[\s_-]?Order)?|★|Order|Reorder|Arrange|Cloze(?:[\s_-]?Drag)?|Word[\s_-]?Bank|Fill(?:[\s_-]?Blank)?|Passage|Matome|Critical|Knockout|Final(?:[\s_-]?Quiz)?|Must[\s_-]?Final|Include[\s_-]?In[\s_-]?Final|Required[\s_-]?Final)\]|(?:Q|Question|Câu|Bài)\s*\d+\s*[:.)]|\d+\s*[:.)]\s+)/i;
 
 function isBulkImageMetaLine(trimmed: string): boolean {
   return (
@@ -1153,8 +1474,18 @@ function isBulkAnswerOrOptionLine(trimmed: string): boolean {
   return (
     BULK_OPTION_LINE_REGEX.test(trimmed) ||
     BULK_PAREN_OPTION_REGEX.test(trimmed) ||
+    BULK_BANK_META_REGEX.test(trimmed) ||
+    BULK_DISTRACTORS_META_REGEX.test(trimmed) ||
     BULK_ANSWER_META_REGEX.test(trimmed) ||
     BULK_EXPLANATION_META_REGEX.test(trimmed)
+  );
+}
+
+function isAnswerKeyPairLine(text: string): boolean {
+  const cleaned = text.trim();
+  if (!cleaned || /[|｜]/.test(cleaned)) return false;
+  return /^\d+\s*[:.)\-]?\s*(?:[A-Da-d](?:[ \t,\-→>]+[A-Da-d]){3}|[A-Da-d]{4}|[A-Da-d])(?:\s+\d+\s*[:.)\-]?\s*(?:[A-Da-d](?:[ \t,\-→>]+[A-Da-d]){3}|[A-Da-d]{4}|[A-Da-d]))*\s*$/.test(
+    cleaned
   );
 }
 
@@ -1170,7 +1501,8 @@ function extractAnswerKeyBlock(input: string): {
   let inAnswers = false;
   const answerLines: string[] = [];
 
-  for (const line of lines) {
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
     const trimmed = line.trim();
 
     if (!inAnswers && trimmed.startsWith(CODE_FENCE)) {
@@ -1180,14 +1512,38 @@ function extractAnswerKeyBlock(input: string): {
     }
 
     if (!inCode) {
-      const startMatch = trimmed.match(
-        /^(?:\[Answers\]|Answers\s*[:=]|Bảng\s*đáp\s*án\s*[:=]?)(.*)$/i
+      const bracketStartMatch = trimmed.match(
+        /^(?:\[Answers\]|Bảng\s*đáp\s*án\s*[:=]?)(.*)$/i
       );
-      if (startMatch) {
+      if (bracketStartMatch) {
         inAnswers = true;
-        if (startMatch[1]?.trim()) answerLines.push(startMatch[1].trim());
+        if (bracketStartMatch[1]?.trim()) {
+          answerLines.push(bracketStartMatch[1].trim());
+        }
         continue;
       }
+
+      const plainAnswersMatch = trimmed.match(/^Answers\s*[:=](.*)$/i);
+      if (plainAnswersMatch) {
+        const trailing = (plainAnswersMatch[1] ?? "").trim();
+        let looksLikeAnswerKey = false;
+        if (trailing) {
+          looksLikeAnswerKey = isAnswerKeyPairLine(trailing);
+        } else {
+          for (let j = i + 1; j < lines.length; j++) {
+            const nextTrimmed = lines[j].trim();
+            if (!nextTrimmed) continue;
+            looksLikeAnswerKey = isAnswerKeyPairLine(nextTrimmed);
+            break;
+          }
+        }
+        if (looksLikeAnswerKey) {
+          inAnswers = true;
+          if (trailing) answerLines.push(trailing);
+          continue;
+        }
+      }
+
       if (inAnswers && /^\[\/Answers\]$/i.test(trimmed)) {
         inAnswers = false;
         continue;
@@ -1389,6 +1745,16 @@ function splitQuestionBlocks(text: string): {
       continue;
     }
 
+    if (
+      hadBlankLineBefore &&
+      !isMetaOrOption &&
+      !hasSeenAnswerOrOption &&
+      !hasSeenImageMeta &&
+      currentLines.length > 0
+    ) {
+      currentLines.push("");
+    }
+
     currentLines.push(rawLine);
 
     if (isImgMeta) {
@@ -1434,6 +1800,8 @@ function blockHasQuestionBody(lines: string[]): boolean {
     if (
       BULK_OPTION_LINE_REGEX.test(trimmed) ||
       BULK_PAREN_OPTION_REGEX.test(trimmed) ||
+      BULK_BANK_META_REGEX.test(trimmed) ||
+      BULK_DISTRACTORS_META_REGEX.test(trimmed) ||
       BULK_ANSWER_META_REGEX.test(trimmed)
     ) {
       return true;
@@ -1626,6 +1994,7 @@ function parseSingleBulkQuestion(params: {
   let questionType: QuestionType = defaultQuestionType;
   let hasExplicitTypeTag = false;
   let isCritical = false;
+  let includeInFinal = false;
 
   let tagMatched = true;
   while (tagMatched) {
@@ -1644,7 +2013,7 @@ function parseSingleBulkQuestion(params: {
     }
 
     const typeMatch = questionLine.match(
-      /^\[(Handwriting|Handwritting|Write|Kanji|Text[\s_-]?Input|Input|Text|Multiple[\s_-]?Choice|MCQ|Choice|Star(?:[\s_-]?Order)?|★|Order|Reorder|Arrange)\]\s*([\s\S]+)$/i
+      /^\[(Handwriting|Handwritting|Write|Kanji|Text[\s_-]?Input|Input|Text|Multiple[\s_-]?Choice|MCQ|Choice|Star(?:[\s_-]?Order)?|★|Order|Reorder|Arrange|Cloze(?:[\s_-]?Drag)?|Word[\s_-]?Bank|Fill(?:[\s_-]?Blank)?|Passage|Matome)\]\s*([\s\S]+)$/i
     );
     if (typeMatch) {
       questionType = normalizeBulkQuestionType(typeMatch[1], defaultQuestionType);
@@ -1658,6 +2027,16 @@ function parseSingleBulkQuestion(params: {
     if (critMatch) {
       isCritical = true;
       questionLine = critMatch[2].trim();
+      tagMatched = true;
+      continue;
+    }
+
+    const finalMatch = questionLine.match(
+      /^\[(Final(?:[\s_-]?Quiz)?|Must[\s_-]?Final|Include[\s_-]?In[\s_-]?Final|Required[\s_-]?Final)\]\s*([\s\S]+)$/i
+    );
+    if (finalMatch) {
+      includeInFinal = true;
+      questionLine = finalMatch[2].trim();
       tagMatched = true;
     }
   }
@@ -1683,6 +2062,17 @@ function parseSingleBulkQuestion(params: {
     return BULK_OPTION_LINE_REGEX.test(t) || BULK_PAREN_OPTION_REGEX.test(t);
   });
 
+  const hasClozeMeta = bodyLinesRaw.some((raw) => {
+    const t = raw.trim();
+    return (
+      BULK_BANK_META_REGEX.test(t) || BULK_DISTRACTORS_META_REGEX.test(t)
+    );
+  });
+
+  if (!hasExplicitTypeTag && !hasMcqOptions && hasClozeMeta) {
+    questionType = "CLOZE_DRAG";
+  }
+
   if (!hasExplicitTypeTag && hasMcqOptions) {
     if (questionType !== "MULTIPLE_CHOICE" && questionType !== "STAR_ORDER") {
       questionType = "MULTIPLE_CHOICE";
@@ -1690,7 +2080,7 @@ function parseSingleBulkQuestion(params: {
     if (questionType === "MULTIPLE_CHOICE") {
       const hasInlineStarOrder = bodyLinesRaw.some((raw) => {
         const m = raw.trim().match(BULK_ANSWER_META_REGEX);
-        return Boolean(m && normalizeStarOrderAnswer(m[1]));
+        return Boolean(m && m[1]?.trim() && normalizeStarOrderAnswer(m[1]));
       });
       const mappedRaw =
         (sourceNumber !== null ? answerMap.get(sourceNumber) : undefined) ??
@@ -1712,6 +2102,113 @@ function parseSingleBulkQuestion(params: {
     image ??
     (groupContext?.sharedImage ? { ...groupContext.sharedImage } : undefined);
 
+  if (questionType === "CLOZE_DRAG") {
+    const bankLines: string[] = [];
+    const distractorLines: string[] = [];
+    const answerRawLines: string[] = [];
+    const explanationLines: string[] = [];
+    let activeSection: "bank" | "distractors" | "answer" | "explanation" | null =
+      null;
+
+    for (const raw of bodyLinesRaw) {
+      const line = raw.trim();
+      if (!line) continue;
+
+      const bankMatch = line.match(BULK_BANK_META_REGEX);
+      if (bankMatch) {
+        bankLines.push(bankMatch[1].trim());
+        activeSection = "bank";
+        continue;
+      }
+
+      const distMatch = line.match(BULK_DISTRACTORS_META_REGEX);
+      if (distMatch) {
+        distractorLines.push(distMatch[1].trim());
+        activeSection = "distractors";
+        continue;
+      }
+
+      const ansMatch = line.match(BULK_ANSWER_META_REGEX);
+      if (ansMatch) {
+        if (ansMatch[1]?.trim()) {
+          answerRawLines.push(ansMatch[1].trim());
+        }
+        activeSection = "answer";
+        continue;
+      }
+
+      const expMatch = line.match(BULK_EXPLANATION_META_REGEX);
+      if (expMatch) {
+        explanationLines.push(expMatch[1].trim());
+        activeSection = "explanation";
+        continue;
+      }
+
+      if (activeSection === "bank") bankLines.push(line);
+      else if (activeSection === "distractors") distractorLines.push(line);
+      else if (activeSection === "answer") answerRawLines.push(line);
+      else if (activeSection === "explanation") explanationLines.push(line);
+    }
+
+    const parsedCloze = parseClozePrompt(questionLine);
+    if (!questionLine || parsedCloze.blanks.length === 0) {
+      return {
+        question: null,
+        errors: [
+          `${displayLabel} (Cloze) must contain at least one blank such as 【① ___】 or ② ___.`,
+        ],
+      };
+    }
+
+    const parsedAnswers = answerRawLines
+      .flatMap((line) => line.split(/[|｜]/))
+      .map((part) => stripClozeAnswerPrefix(part))
+      .filter(Boolean);
+
+    if (parsedAnswers.length !== parsedCloze.blanks.length) {
+      return {
+        question: null,
+        errors: [
+          `${displayLabel} (Cloze) has ${parsedCloze.blanks.length} blank(s) in passage but ${parsedAnswers.length} answer(s) in "Answer: ...".`,
+        ],
+      };
+    }
+
+    const bankFromLine = bankLines
+      .flatMap((line) => line.split(/[|｜]/))
+      .map((w) => w.trim())
+      .filter(Boolean);
+    const distractorsFromLine = distractorLines
+      .flatMap((line) => line.split(/[|｜]/))
+      .map((w) => w.trim())
+      .filter(Boolean);
+
+    const wordBank = ensureClozeWordBankIncludesAnswers(
+      parsedAnswers,
+      bankFromLine.length > 0
+        ? [...bankFromLine, ...distractorsFromLine]
+        : [...parsedAnswers, ...distractorsFromLine]
+    );
+
+    return {
+      question: {
+        questionType: "CLOZE_DRAG",
+        questionText: finalQuestionText,
+        wordBank,
+        correctAnswer: serializeClozeAnswers(parsedAnswers),
+        isCritical,
+        includeInFinal,
+        explanation: explanationLines.join("\n").trim() || undefined,
+        difficulty,
+        image: finalImage,
+        groupId: groupContext?.groupId,
+        groupTitle: groupContext?.groupTitle,
+        hasCode,
+      },
+      errors: [],
+    };
+  }
+
   if (questionType === "STAR_ORDER") {
     const options: Partial<QuizOptionsMap> = {};
     let rawOrderAnswer = "";
@@ -1723,7 +2220,7 @@ function parseSingleBulkQuestion(params: {
       const line = raw.trim();
 
       const answerLineMatch = line.match(BULK_ANSWER_META_REGEX);
-      if (answerLineMatch) {
+      if (answerLineMatch && answerLineMatch[1]?.trim()) {
         rawOrderAnswer = answerLineMatch[1].trim();
         lastSection = null;
         continue;
@@ -1792,6 +2289,7 @@ function parseSingleBulkQuestion(params: {
         options: options as QuizOptionsMap,
         correctAnswer: normalizedOrder,
         isCritical,
+        includeInFinal,
         explanation: explanationLines.join("\n").trim() || undefined,
         difficulty,
         image: finalImage,
@@ -1811,7 +2309,7 @@ function parseSingleBulkQuestion(params: {
     for (const raw of bodyLinesRaw) {
       const line = raw.trim();
       const ansMatch = line.match(BULK_ANSWER_META_REGEX);
-      if (ansMatch) {
+      if (ansMatch && ansMatch[1]?.trim()) {
         inExplanation = false;
         targetAnswer = ansMatch[1].trim();
         continue;
@@ -1842,6 +2340,7 @@ function parseSingleBulkQuestion(params: {
         questionText: finalQuestionText,
         correctAnswer: targetAnswer,
         isCritical,
+        includeInFinal,
         explanation: explanationLines.join("\n").trim() || undefined,
         difficulty,
         image: finalImage,
@@ -1939,6 +2438,7 @@ function parseSingleBulkQuestion(params: {
       options: options as QuizOptionsMap,
       correctAnswer,
       isCritical,
+      includeInFinal,
       explanation: explanationLines.join("\n").trim() || undefined,
       difficulty,
       image: finalImage,
@@ -1981,8 +2481,10 @@ export function parseBulkQuizQuestions(
           defaultQuestionType
         );
         const opts = normalizeQuizOptions(item?.options);
-        const ansRaw = String(item?.correctAnswer ?? "").trim();
+        const rawAnsField = item?.correctAnswer;
+        const ansRaw = String(rawAnsField ?? "").trim();
         const isCritical = Boolean(item?.isCritical);
+        const includeInFinal = Boolean(item?.includeInFinal);
         const explanation = item?.explanation
           ? String(item.explanation).trim()
           : undefined;
@@ -2036,6 +2538,7 @@ export function parseBulkQuizQuestions(
               options: opts,
               correctAnswer: ansKey,
               isCritical,
+              includeInFinal,
               explanation: explanation || undefined,
               difficulty: diff,
               image,
@@ -2062,6 +2565,45 @@ export function parseBulkQuizQuestions(
               options: opts,
               correctAnswer: normOrder,
               isCritical,
+              includeInFinal,
+              explanation: explanation || undefined,
+              difficulty: diff,
+              image,
+              hasCode,
+            });
+          }
+        } else if (qType === "CLOZE_DRAG") {
+          const parsedCloze = parseClozePrompt(qText);
+          const clozeAns = normalizeClozeAnswers(rawAnsField);
+          const rawBank = Array.isArray(item?.wordBank)
+            ? item.wordBank.map((w: unknown) => String(w ?? "").trim()).filter(Boolean)
+            : Array.isArray(item?.options?.bank)
+            ? item.options.bank.map((w: unknown) => String(w ?? "").trim()).filter(Boolean)
+            : [];
+          const rawDistractors = Array.isArray(item?.distractors)
+            ? item.distractors.map((w: unknown) => String(w ?? "").trim()).filter(Boolean)
+            : [];
+          if (
+            !qText ||
+            parsedCloze.blanks.length === 0 ||
+            clozeAns.length !== parsedCloze.blanks.length
+          ) {
+            errors.push(
+              `JSON item #${idx + 1} (CLOZE_DRAG) requires passage blanks matching correctAnswer length.`
+            );
+          } else {
+            questions.push({
+              questionType: "CLOZE_DRAG",
+              questionText: qText,
+              wordBank: ensureClozeWordBankIncludesAnswers(
+                clozeAns,
+                rawBank.length > 0
+                  ? [...rawBank, ...rawDistractors]
+                  : [...clozeAns, ...rawDistractors]
+              ),
+              correctAnswer: serializeClozeAnswers(clozeAns),
+              isCritical,
+              includeInFinal,
               explanation: explanation || undefined,
               difficulty: diff,
               image,
@@ -2079,6 +2621,7 @@ export function parseBulkQuizQuestions(
               questionText: qText,
               correctAnswer: ansRaw,
               isCritical,
+              includeInFinal,
               explanation: explanation || undefined,
               difficulty: diff,
               image,
@@ -2473,6 +3016,13 @@ C. 日本語
 D. あり
 Answer: C B A D
 Explanation: 日本語 + で + 書いて + あります = It is written in Japanese.`;
+
+export const DEMO_CLOZE_DRAG_IMPORT_SAMPLE = `[Hard][Cloze][Final] 私は最近、CMとか町でよく流れている曲が気に【① ___】いる。しかし、あのCMは何の② ___ っけ？メロディーが③ ___ からか、聞くたびにいっしょに歌いたくなる。
+
+現在の情報化社会では、メディアから【④ ___】情報を、さまざまな⑤ ___ から分析することが大切だ。
+Bank: 入って | CMだ | 覚えやすい | 流れてくる | 立場 | 忘れて
+Answers: 入って | CMだ | 覚えやすい | 流れてくる | 立場
+Explanation: Key vocabulary blanks 【①】【④】 and grammar blanks ② ③ ⑤.`;
 
 export interface AdaptiveQuizNode {
   id: string;

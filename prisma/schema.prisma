@@ -221,16 +221,18 @@ enum QuestionType {
   HANDWRITING
   TEXT_INPUT
   STAR_ORDER
+  CLOZE_DRAG
 }
 
 model Quiz {
-  id            String   @id @default(uuid())
-  title         String
-  position      Int      @default(1)
-  questionCount Int      @default(10)
-  passCount     Int      @default(7)
-  isChapterQuiz Boolean  @default(false)
-  lessonId      String?
+  id                String   @id @default(uuid())
+  title             String
+  position          Int      @default(1)
+  questionCount     Int      @default(10)
+  passCount         Int      @default(7)
+  isChapterQuiz     Boolean  @default(false)
+  blocksNextChapter Boolean  @default(true)
+  lessonId          String?
   Lesson        Lesson?  @relation(fields: [lessonId], references: [id], onDelete: Cascade)
   chapterId     String?  @unique
   Chapter       Chapter? @relation(fields: [chapterId], references: [id], onDelete: Cascade)
@@ -263,9 +265,10 @@ model QuizQuestion {
   questionType  QuestionType   @default(MULTIPLE_CHOICE)
   questionText  String
   options       Json?
-  correctAnswer String
-  isCritical    Boolean        @default(false)
-  explanation   String?
+  correctAnswer  String
+  isCritical     Boolean        @default(false)
+  includeInFinal Boolean        @default(false)
+  explanation    String?
   difficulty    QuizDifficulty
   // 2026-12-24: Optional picture shown below the question. Holds either an
   // uploaded file key or draw.io XML, plus its display width

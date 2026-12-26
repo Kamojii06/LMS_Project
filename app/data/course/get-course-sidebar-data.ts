@@ -42,6 +42,7 @@ export const getCourseSidebarData = cache(async (slug: string) => {
               id: true,
               title: true,
               questionCount: true,
+              blocksNextChapter: true,
               masteries: {
                 where: {
                   userId: session.id,
@@ -136,13 +137,18 @@ export const getCourseSidebarData = cache(async (slug: string) => {
           id: ch.chapterQuiz.id,
           title: ch.chapterQuiz.title,
           questionCount: ch.chapterQuiz.questionCount,
+          blocksNextChapter: ch.chapterQuiz.blocksNextChapter,
           pooledQuestionCount,
           completed: chapterQuizCompleted,
           unlocked: !isLocked && allLessonQuizzesPassed,
         }
       : null;
 
-    if (ch.chapterQuiz && !chapterQuizCompleted) {
+    if (
+      ch.chapterQuiz &&
+      ch.chapterQuiz.blocksNextChapter &&
+      !chapterQuizCompleted
+    ) {
       previousChaptersCleared = false;
     }
 

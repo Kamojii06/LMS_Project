@@ -5,8 +5,10 @@ import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
+  evaluateClozeAnswers,
   formatStarOrderSentence,
   formatStarOrderSequence,
+  parseClozePrompt,
   QUIZ_OPTION_KEYS,
   QuizDifficultyLevel,
 } from "@/lib/adaptive-quiz";
@@ -116,6 +118,7 @@ export default async function QuizAttemptReviewPage({
             attempt.answers.map((item, idx) => {
               const isMcq = item.questionType === "MULTIPLE_CHOICE";
               const isStarOrder = item.questionType === "STAR_ORDER";
+              const isClozeDrag = item.questionType === "CLOZE_DRAG";
               const starUserSentence =
                 isStarOrder && item.textAnswer
                   ? formatStarOrderSentence(item.textAnswer, item.options)
@@ -123,6 +126,12 @@ export default async function QuizAttemptReviewPage({
               const starCorrectSentence = isStarOrder
                 ? formatStarOrderSentence(item.correctAnswer, item.options)
                 : "";
+              const clozeEval = isClozeDrag
+                ? evaluateClozeAnswers(item.textAnswer ?? "", item.correctAnswer)
+                : null;
+              const clozeBlanks = isClozeDrag
+                ? parseClozePrompt(item.questionText).blanks
+                : [];
 
               return (
                 <div
@@ -238,6 +247,48 @@ export default async function QuizAttemptReviewPage({
                           {starCorrectSentence ? ` (${starCorrectSentence})` : ""}
                         </p>
                       )}
+                    </div>
+                  ) : isClozeDrag && clozeEval ? (
+                    <div className="space-y-2 text-xs">
+                      <p className="text-muted-foreground">
+                        {clozeEval.correctCount} / {clozeEval.totalBlanks}{" "}
+                        blanks correct
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {clozeEval.expected.map((exp, bIdx) => {
+                          const matched = clozeEval.slotResults[bIdx];
+                          const lbl = clozeBlanks[bIdx]?.label ?? bIdx + 1;
+                          const sub = clozeEval.submitted[bIdx] || "—";
+                          return (
+                            <span
+                              key={`${bIdx}-${exp}`}
+                              className={cn(
+                                "inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs",
+                                matched
+                                  ? "border-emerald-500/45 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300"
+                                  : "border-rose-500/45 bg-rose-500/10 text-rose-800 dark:text-rose-300"
+                              )}
+                            >
+                              <span className="font-bold">{lbl}</span>
+                              <span>
+                                {matched ? (
+                                  exp
+                                ) : (
+                                  <>
+                                    <span className="line-through opacity-75">
+                                      {sub}
+                                    </span>{" "}
+                                    →{" "}
+                                    <strong className="text-emerald-700 dark:text-emerald-300">
+                                      {exp}
+                                    </strong>
+                                  </>
+                                )}
+                              </span>
+                            </span>
+                          );
+                        })}
+                      </div>
                     </div>
                   ) : (
                     <div className="text-xs space-y-1">

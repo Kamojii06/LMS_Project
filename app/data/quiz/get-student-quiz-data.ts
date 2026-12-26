@@ -8,6 +8,7 @@ import {
   isScorePassingChapterRatio,
   MasterySnapshot,
   normalizeAttemptAnswers,
+  normalizeClozeWordBank,
   normalizeQuestionImage,
   normalizeQuizOptions,
   QuestionType,
@@ -142,6 +143,7 @@ export const fetchCourseQuizContext = cache(
             position: true,
             passCount: true,
             questionCount: true,
+            blocksNextChapter: true,
             questions: {
               select: { id: true, difficulty: true },
             },
@@ -218,6 +220,7 @@ export const fetchCourseQuizContext = cache(
     questionCount: number;
     requiredCorrect: number;
     isChapterQuiz: boolean;
+    blocksNextChapter: boolean;
     chapterId: string;
     chapterTitle: string;
     chapterPosition: number;
@@ -340,6 +343,7 @@ export const fetchCourseQuizContext = cache(
           questionCount: quiz.questionCount,
           requiredCorrect: lessonRequiredCorrect,
           isChapterQuiz: false,
+          blocksNextChapter: false,
           chapterId: ch.id,
           chapterTitle: ch.title,
           chapterPosition: ch.position,
@@ -453,6 +457,7 @@ export const fetchCourseQuizContext = cache(
         questionCount: cq.questionCount,
         requiredCorrect: chapterRequiredCorrect,
         isChapterQuiz: true,
+        blocksNextChapter: cq.blocksNextChapter,
         chapterId: ch.id,
         chapterTitle: ch.title,
         chapterPosition: ch.position,
@@ -497,8 +502,10 @@ export const fetchCourseQuizContext = cache(
         }),
       });
 
-      precedingChapterQuizIds.push(cq.id);
-      latestPrecedingChapterQuizId = cq.id;
+      if (cq.blocksNextChapter) {
+        precedingChapterQuizIds.push(cq.id);
+        latestPrecedingChapterQuizId = cq.id;
+      }
     }
   }
 
@@ -707,22 +714,31 @@ export async function getQuizPlaySessionData(slug: string, quizId: string) {
         where: { quizId },
       });
 
-  const normalizedQuestions = allQuestionsRaw.map((q) => ({
-    id: q.id,
-    questionType: (q.questionType as QuestionType) || "MULTIPLE_CHOICE",
-    questionText: q.questionText,
-    options: normalizeQuizOptions(q.options),
-    correctAnswer: q.correctAnswer,
-    isCritical: Boolean(q.isCritical),
-    explanation: q.explanation ?? null,
-    image: normalizeQuestionImage(q.image),
-    difficulty: q.difficulty as QuizDifficultyLevel,
-  }));
+  const normalizedQuestions = allQuestionsRaw.map((q) => {
+    const qType = (q.questionType as QuestionType) || "MULTIPLE_CHOICE";
+    return {
+      id: q.id,
+      questionType: qType,
+      questionText: q.questionText,
+      options: normalizeQuizOptions(q.options),
+      wordBank:
+        qType === "CLOZE_DRAG"
+          ? normalizeClozeWordBank(q.options, q.correctAnswer)
+          : [],
+      correctAnswer: q.correctAnswer,
+      isCritical: Boolean(q.isCritical),
+      includeInFinal: Boolean(q.includeInFinal),
+      explanation: q.explanation ?? null,
+      image: normalizeQuestionImage(q.image),
+      difficulty: q.difficulty as QuizDifficultyLevel,
+    };
+  });
 
   const sampledQuestions = sampleAdaptiveQuestions(
     normalizedQuestions,
     targetQuizMeta.activeDifficulty,
-    targetQuizMeta.questionCount
+    targetQuizMeta.questionCount,
+    { prioritizeFinalPinned: targetQuizMeta.isChapterQuiz }
   );
 
   return {

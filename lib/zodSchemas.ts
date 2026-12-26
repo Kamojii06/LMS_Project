@@ -1,7 +1,9 @@
 import { z } from "zod";
 import {
   DRAWIO_XML_MAX_LENGTH,
+  normalizeClozeAnswers,
   normalizeStarOrderAnswer,
+  parseClozePrompt,
   QUESTION_IMAGE_MAX_WIDTH,
   QUESTION_IMAGE_MIN_WIDTH,
   QUIZ_IMAGE_KEY_PREFIX,
@@ -111,6 +113,7 @@ export const quizQuestionTypes = [
   "HANDWRITING",
   "TEXT_INPUT",
   "STAR_ORDER",
+  "CLOZE_DRAG",
 ] as const;
 
 export const quizSchema = z
@@ -156,6 +159,7 @@ export const chapterQuizSchema = z
       .max(200, { message: "At most 200 questions per attempt" }),
     chapterId: z.string().uuid({ message: "Invalid chapter id" }),
     courseId: z.string().uuid({ message: "Invalid course id" }),
+    blocksNextChapter: z.boolean().default(true),
   })
   .refine((data) => data.passCount <= data.questionCount, {
     message: "Questions to pass cannot exceed total questions",
@@ -200,8 +204,10 @@ export const quizQuestionSchema = z
     optionB: z.string().optional(),
     optionC: z.string().optional(),
     optionD: z.string().optional(),
+    wordBank: z.array(z.string()).optional().default([]),
     correctAnswer: z.string().min(1, { message: "Answer is required" }),
     isCritical: z.boolean().optional().default(false),
+    includeInFinal: z.boolean().optional().default(false),
     explanation: z.string().optional(),
     difficulty: z.enum(quizDifficulties, {
       message: "Difficulty is required",
@@ -256,6 +262,24 @@ export const quizQuestionSchema = z
           message: "Correct order must contain A, B, C, D once each (e.g. DABC)",
           path: ["correctAnswer"],
         });
+      }
+    } else if (data.questionType === "CLOZE_DRAG") {
+      const blanks = parseClozePrompt(data.questionText).blanks;
+      if (blanks.length === 0) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Passage must include at least one blank (e.g. 【① ___】 or ② ___)",
+          path: ["questionText"],
+        });
+      } else {
+        const answers = normalizeClozeAnswers(data.correctAnswer);
+        if (answers.length !== blanks.length) {
+          ctx.addIssue({
+            code: "custom",
+            message: `Expected ${blanks.length} answer(s) to match the blanks in the passage`,
+            path: ["correctAnswer"],
+          });
+        }
       }
     } else if (!data.correctAnswer.trim()) {
       ctx.addIssue({

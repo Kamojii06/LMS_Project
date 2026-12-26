@@ -8,8 +8,10 @@ import {
   computeAdaptiveRecommendation,
   computeRequiredCorrectCount,
   evaluateAdaptiveTransition,
+  evaluateClozeAnswers,
   isStarOrderAnswerCorrect,
   isTextAnswerCorrect,
+  normalizeClozeWordBank,
   normalizeQuestionImage,
   normalizeQuizOptions,
   normalizeStarOrderAnswer,
@@ -17,6 +19,7 @@ import {
   QuizDifficultyLevel,
   QuizOptionKey,
   SavedAttemptAnswerItem,
+  serializeClozeAnswers,
 } from "@/lib/adaptive-quiz";
 import { createNotification } from "@/lib/audit-and-notifications";
 import { prisma } from "@/lib/db";
@@ -264,6 +267,36 @@ export async function submitQuizAttemptAction(
           };
         }
 
+        if (qType === "CLOZE_DRAG") {
+          const wordBank = normalizeClozeWordBank(
+            dbQ.options,
+            dbQ.correctAnswer
+          );
+          const evalRes = evaluateClozeAnswers(
+            sub.textAnswer ?? "",
+            dbQ.correctAnswer
+          );
+
+          if (evalRes.isCorrect) {
+            correctCount++;
+          }
+
+          return {
+            questionId: dbQ.id,
+            questionType: "CLOZE_DRAG",
+            questionText: dbQ.questionText,
+            options: normalizeQuizOptions(dbQ.options),
+            wordBank,
+            textAnswer: serializeClozeAnswers(evalRes.submitted),
+            correctAnswer: serializeClozeAnswers(evalRes.expected),
+            isCritical: Boolean(dbQ.isCritical),
+            difficulty: dbQ.difficulty as QuizDifficultyLevel,
+            explanation: dbQ.explanation ?? null,
+            image: normalizeQuestionImage(dbQ.image),
+            isCorrect: evalRes.isCorrect,
+          };
+        }
+
         const submittedText = (sub.textAnswer ?? "").trim();
         const isCorrect = isTextAnswerCorrect(submittedText, dbQ.correctAnswer);
 
@@ -367,6 +400,7 @@ export async function submitQuizAttemptAction(
 
     if (
       targetQuiz.isChapterQuiz &&
+      targetQuiz.blocksNextChapter &&
       !wasHardPassedBefore &&
       transition.hardPassed
     ) {

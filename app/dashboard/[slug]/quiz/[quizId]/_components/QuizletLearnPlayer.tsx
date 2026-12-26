@@ -17,9 +17,11 @@ import { Progress } from "@/components/ui/progress";
 import { tryCatch } from "@/hooks/try-catch";
 import { useConfetti } from "@/hooks/use-confetti";
 import {
+  evaluateClozeAnswers,
   formatStarOrderSentence,
   formatStarOrderSequence,
   isTextAnswerCorrect,
+  parseClozePrompt,
   QUIZ_OPTION_KEYS,
   QuizDifficultyLevel,
   QuizOptionKey,
@@ -43,6 +45,7 @@ import {
   submitQuizAttemptAction,
   SubmitQuizAttemptResponse,
 } from "../actions";
+import { ClozeDragPad } from "./ClozeDragPad";
 import { HandwritingPad } from "./HandwritingPad";
 import { StarOrderPad } from "./StarOrderPad";
 
@@ -85,6 +88,7 @@ export function QuizletLearnPlayer({
   const [checkedNonMcq, setCheckedNonMcq] = useState<{
     isCorrect: boolean;
     textAnswer: string;
+    clozeSummary?: { correctBlanks: number; totalBlanks: number };
   } | null>(null);
 
   const [recordedAnswers, setRecordedAnswers] = useState<RecordedAnswerState[]>(
@@ -195,6 +199,34 @@ export function QuizletLearnPlayer({
         {
           questionId: currentQuestion.id,
           textAnswer: res.orderAnswer,
+          isCorrect: res.isCorrect,
+        },
+      ]);
+    },
+    [checkedNonMcq, currentQuestion, submitting]
+  );
+
+  const handleClozeDragResult = useCallback(
+    (res: {
+      isCorrect: boolean;
+      answersJson: string;
+      correctBlanks: number;
+      totalBlanks: number;
+    }) => {
+      if (checkedNonMcq !== null || !currentQuestion || submitting) return;
+      setCheckedNonMcq({
+        isCorrect: res.isCorrect,
+        textAnswer: res.answersJson,
+        clozeSummary: {
+          correctBlanks: res.correctBlanks,
+          totalBlanks: res.totalBlanks,
+        },
+      });
+      setRecordedAnswers((prev) => [
+        ...prev,
+        {
+          questionId: currentQuestion.id,
+          textAnswer: res.answersJson,
           isCorrect: res.isCorrect,
         },
       ]);
@@ -461,6 +493,7 @@ export function QuizletLearnPlayer({
               const isCorrect = userAns?.isCorrect ?? false;
               const qIsMcq = q.questionType === "MULTIPLE_CHOICE";
               const qIsStarOrder = q.questionType === "STAR_ORDER";
+              const qIsCloze = q.questionType === "CLOZE_DRAG";
               const correctOptKey = q.correctAnswer as QuizOptionKey;
               const starUserSentence =
                 qIsStarOrder && userAns?.textAnswer
@@ -469,6 +502,12 @@ export function QuizletLearnPlayer({
               const starCorrectSentence = qIsStarOrder
                 ? formatStarOrderSentence(q.correctAnswer, q.options)
                 : "";
+              const clozeEval = qIsCloze
+                ? evaluateClozeAnswers(userAns?.textAnswer ?? "", q.correctAnswer)
+                : null;
+              const clozeBlanks = qIsCloze
+                ? parseClozePrompt(q.questionText).blanks
+                : [];
 
               return (
                 <div
@@ -522,38 +561,74 @@ export function QuizletLearnPlayer({
                   {q.image && <QuestionImageView image={q.image} />}
 
                   <div className="text-xs space-y-1.5 pt-1">
-                    <p className="text-muted-foreground">
-                      Your answer:{" "}
-                      <span className="font-medium text-foreground">
-                        {qIsMcq
-                          ? userAns?.selectedOption
-                            ? `${userAns.selectedOption}. ${
-                                q.options[userAns.selectedOption]
-                              }`
-                            : "None"
-                          : qIsStarOrder
-                          ? userAns?.textAnswer
-                            ? `${formatStarOrderSequence(userAns.textAnswer)}${
-                                starUserSentence ? ` (${starUserSentence})` : ""
-                              }`
-                            : "None"
-                          : userAns?.textAnswer || "None"}
-                      </span>
-                    </p>
+                    {qIsCloze && clozeEval ? (
+                      <div className="space-y-1.5">
+                        <p className="text-muted-foreground">
+                          {clozeEval.correctCount} / {clozeEval.totalBlanks}{" "}
+                          blanks correct
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {clozeEval.expected.map((exp, bIdx) => {
+                            const matched = clozeEval.slotResults[bIdx];
+                            const lbl = clozeBlanks[bIdx]?.label ?? bIdx + 1;
+                            const sub = clozeEval.submitted[bIdx] || "—";
+                            return (
+                              <span
+                                key={`${bIdx}-${exp}`}
+                                className={cn(
+                                  "inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px]",
+                                  matched
+                                    ? "border-emerald-500/45 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300"
+                                    : "border-rose-500/45 bg-rose-500/10 text-rose-800 dark:text-rose-300"
+                                )}
+                              >
+                                <span className="font-bold">{lbl}</span>
+                                <span>{matched ? exp : `${sub} → ${exp}`}</span>
+                              </span>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        <p className="text-muted-foreground">
+                          Your answer:{" "}
+                          <span className="font-medium text-foreground">
+                            {qIsMcq
+                              ? userAns?.selectedOption
+                                ? `${userAns.selectedOption}. ${
+                                    q.options[userAns.selectedOption]
+                                  }`
+                                : "None"
+                              : qIsStarOrder
+                              ? userAns?.textAnswer
+                                ? `${formatStarOrderSequence(
+                                    userAns.textAnswer
+                                  )}${
+                                    starUserSentence
+                                      ? ` (${starUserSentence})`
+                                      : ""
+                                  }`
+                                : "None"
+                              : userAns?.textAnswer || "None"}
+                          </span>
+                        </p>
 
-                    {!isCorrect && (
-                      <p className="text-emerald-700 dark:text-emerald-400 font-medium">
-                        Correct:{" "}
-                        {qIsMcq
-                          ? `${correctOptKey}. ${q.options[correctOptKey]}`
-                          : qIsStarOrder
-                          ? `${formatStarOrderSequence(q.correctAnswer)}${
-                              starCorrectSentence
-                                ? ` (${starCorrectSentence})`
-                                : ""
-                            }`
-                          : q.correctAnswer}
-                      </p>
+                        {!isCorrect && (
+                          <p className="text-emerald-700 dark:text-emerald-400 font-medium">
+                            Correct:{" "}
+                            {qIsMcq
+                              ? `${correctOptKey}. ${q.options[correctOptKey]}`
+                              : qIsStarOrder
+                              ? `${formatStarOrderSequence(q.correctAnswer)}${
+                                  starCorrectSentence
+                                    ? ` (${starCorrectSentence})`
+                                    : ""
+                                }`
+                              : q.correctAnswer}
+                          </p>
+                        )}
+                      </>
                     )}
 
                     {q.explanation && (
@@ -581,7 +656,14 @@ export function QuizletLearnPlayer({
     : Boolean(checkedNonMcq?.isCorrect);
 
   return (
-    <div className="max-w-2xl mx-auto space-y-6 pb-12">
+    <div
+      className={cn(
+        "mx-auto space-y-6 pb-12",
+        currentQuestion.questionType === "CLOZE_DRAG"
+          ? "max-w-3xl"
+          : "max-w-2xl"
+      )}
+    >
       <div className="space-y-3">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -639,6 +721,10 @@ export function QuizletLearnPlayer({
             {currentQuestion.questionType === "STAR_ORDER" ? (
               <span className="text-base font-medium text-muted-foreground">
                 Arrange A, B, C, D into the blanks in the correct order
+              </span>
+            ) : currentQuestion.questionType === "CLOZE_DRAG" ? (
+              <span className="text-base font-medium text-muted-foreground">
+                Drag words from the word bank into the blanks in the passage
               </span>
             ) : (
               <PromptText
@@ -743,6 +829,17 @@ export function QuizletLearnPlayer({
             />
           )}
 
+          {currentQuestion.questionType === "CLOZE_DRAG" && (
+            <ClozeDragPad
+              key={currentQuestion.id}
+              questionText={currentQuestion.questionText}
+              wordBank={currentQuestion.wordBank}
+              expectedAnswer={currentQuestion.correctAnswer}
+              disabled={isAnswered || submitting}
+              onResult={handleClozeDragResult}
+            />
+          )}
+
           {currentQuestion.questionType === "TEXT_INPUT" && (
             <div className="flex items-center gap-2">
               <Input
@@ -789,6 +886,13 @@ export function QuizletLearnPlayer({
                   <div className="flex items-center justify-between gap-3">
                     <span className="text-sm font-medium text-emerald-800 dark:text-emerald-300">
                       Correct!
+                      {currentQuestion.questionType === "CLOZE_DRAG" &&
+                        checkedNonMcq?.clozeSummary && (
+                          <span className="ml-1.5 text-xs font-normal opacity-85">
+                            ({checkedNonMcq.clozeSummary.correctBlanks}/
+                            {checkedNonMcq.clozeSummary.totalBlanks} blanks)
+                          </span>
+                        )}
                     </span>
 
                     {!currentQuestion.explanation && (
@@ -852,32 +956,87 @@ export function QuizletLearnPlayer({
               ) : (
                 <div className="space-y-3">
                   <div className="space-y-1.5 text-sm">
-                    <p className="font-medium text-rose-800 dark:text-rose-300">
-                      Correct:{" "}
-                      <strong>
-                        {isMcq
-                          ? `${currentQuestion.correctAnswer}. ${
-                              currentQuestion.options[
-                                currentQuestion.correctAnswer as QuizOptionKey
-                              ]
-                            }`
-                          : currentQuestion.questionType === "STAR_ORDER"
-                          ? `${formatStarOrderSequence(
-                              currentQuestion.correctAnswer
-                            )}${
-                              formatStarOrderSentence(
-                                currentQuestion.correctAnswer,
-                                currentQuestion.options
-                              )
-                                ? ` (${formatStarOrderSentence(
-                                    currentQuestion.correctAnswer,
-                                    currentQuestion.options
-                                  )})`
-                                : ""
-                            }`
-                          : currentQuestion.correctAnswer}
-                      </strong>
-                    </p>
+                    {currentQuestion.questionType === "CLOZE_DRAG" ? (
+                      (() => {
+                        const evalRes = evaluateClozeAnswers(
+                          checkedNonMcq?.textAnswer ?? "",
+                          currentQuestion.correctAnswer
+                        );
+                        const blanks = parseClozePrompt(
+                          currentQuestion.questionText
+                        ).blanks;
+                        return (
+                          <div className="space-y-2">
+                            <p className="font-medium text-rose-800 dark:text-rose-300">
+                              {evalRes.correctCount} / {evalRes.totalBlanks}{" "}
+                              blanks correct
+                            </p>
+                            <div className="flex flex-wrap gap-1.5">
+                              {evalRes.expected.map((exp, bIdx) => {
+                                const matched = evalRes.slotResults[bIdx];
+                                const lbl = blanks[bIdx]?.label ?? bIdx + 1;
+                                const sub = evalRes.submitted[bIdx] || "—";
+                                return (
+                                  <span
+                                    key={`${bIdx}-${exp}`}
+                                    className={cn(
+                                      "inline-flex items-center gap-1 rounded border px-2 py-0.5 text-xs",
+                                      matched
+                                        ? "border-emerald-500/45 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300"
+                                        : "border-rose-500/45 bg-background/80 text-rose-800 dark:text-rose-300"
+                                    )}
+                                  >
+                                    <span className="font-bold">{lbl}</span>
+                                    <span>
+                                      {matched ? (
+                                        exp
+                                      ) : (
+                                        <>
+                                          <span className="line-through opacity-75">
+                                            {sub}
+                                          </span>{" "}
+                                          →{" "}
+                                          <strong className="text-emerald-700 dark:text-emerald-300">
+                                            {exp}
+                                          </strong>
+                                        </>
+                                      )}
+                                    </span>
+                                  </span>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })()
+                    ) : (
+                      <p className="font-medium text-rose-800 dark:text-rose-300">
+                        Correct:{" "}
+                        <strong>
+                          {isMcq
+                            ? `${currentQuestion.correctAnswer}. ${
+                                currentQuestion.options[
+                                  currentQuestion.correctAnswer as QuizOptionKey
+                                ]
+                              }`
+                            : currentQuestion.questionType === "STAR_ORDER"
+                            ? `${formatStarOrderSequence(
+                                currentQuestion.correctAnswer
+                              )}${
+                                formatStarOrderSentence(
+                                  currentQuestion.correctAnswer,
+                                  currentQuestion.options
+                                )
+                                  ? ` (${formatStarOrderSentence(
+                                      currentQuestion.correctAnswer,
+                                      currentQuestion.options
+                                    )})`
+                                  : ""
+                              }`
+                            : currentQuestion.correctAnswer}
+                        </strong>
+                      </p>
+                    )}
 
                     {currentQuestion.explanation && (
                       <div className="flex items-start gap-2 rounded-md bg-background/85 border px-3 py-2.5 text-xs text-muted-foreground">

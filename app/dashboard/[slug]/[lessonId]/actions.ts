@@ -60,7 +60,11 @@ export async function markLessonComplete(
       where: {
         courseId: lesson.Chapter.courseId,
         position: { lt: lesson.Chapter.position },
-        chapterQuiz: { isNot: null },
+        chapterQuiz: {
+          is: {
+            blocksNextChapter: true,
+          },
+        },
       },
       select: {
         chapterQuiz: {

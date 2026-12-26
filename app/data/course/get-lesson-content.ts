@@ -68,7 +68,9 @@ export async function getLessonContent(lessonId: string) {
           lt: lesson.Chapter.position,
         },
         chapterQuiz: {
-          isNot: null,
+          is: {
+            blocksNextChapter: true,
+          },
         },
       },
       orderBy: {
