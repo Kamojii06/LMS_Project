@@ -834,6 +834,8 @@ export function QuizletLearnPlayer({
               key={currentQuestion.id}
               questionText={currentQuestion.questionText}
               wordBank={currentQuestion.wordBank}
+              vocabBank={currentQuestion.vocabBank}
+              grammarBank={currentQuestion.grammarBank}
               expectedAnswer={currentQuestion.correctAnswer}
               disabled={isAnswered || submitting}
               onResult={handleClozeDragResult}

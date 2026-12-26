@@ -34,6 +34,7 @@ import {
   parsePromptSegments,
   parseStarOrderPrompt,
   resolveActiveDifficulty,
+  resolveClozeWordBanks,
   sampleAdaptiveQuestions,
   serializeClozeAnswers,
   simulateLearnerProfiles,
@@ -857,6 +858,51 @@ assert.equal(
   5
 );
 assert.equal(demoClozeParsed.questions[0].wordBank.length, 6);
+assert.deepEqual(demoClozeParsed.questions[0].vocabBank, [
+  "入って",
+  "流れてくる",
+  "忘れて",
+]);
+assert.deepEqual(demoClozeParsed.questions[0].grammarBank, [
+  "CMだ",
+  "覚えやすい",
+  "立場",
+]);
+
+const splitVnBulk = parseBulkQuizQuestions(`[Hard][Cloze] 【① ___】と② ___。
+Từ vựng: 言葉A |  nhiễu_v
+Ngữ pháp: 表現B | nhiễu_g
+VocabDistractors: nhiễu_v2
+GrammarDistractors: nhiễu_g2
+Answers: 言葉A | 表現B`);
+assert.equal(splitVnBulk.errors.length, 0);
+assert.deepEqual(splitVnBulk.questions[0].vocabBank, [
+  "言葉A",
+  "nhiễu_v",
+  "nhiễu_v2",
+]);
+assert.deepEqual(splitVnBulk.questions[0].grammarBank, [
+  "表現B",
+  "nhiễu_g",
+  "nhiễu_g2",
+]);
+
+const resolvedLegacyFlat = resolveClozeWordBanks(
+  "【① ___】と② ___",
+  ["入って", "CMだ"],
+  { bank: ["入って", "CMだ", "extra1"] }
+);
+assert.deepEqual(resolvedLegacyFlat.vocabBank, ["入って"]);
+assert.deepEqual(resolvedLegacyFlat.grammarBank, ["CMだ"]);
+assert.deepEqual(resolvedLegacyFlat.sharedBank, ["extra1"]);
+
+const resolvedAutoSplit = resolveClozeWordBanks(
+  "【① ___】と② ___と【③ ___】",
+  ["入って", "CMだ", "入って"]
+);
+assert.deepEqual(resolvedAutoSplit.vocabBank, ["入って", "入って"]);
+assert.deepEqual(resolvedAutoSplit.grammarBank, ["CMだ"]);
+assert.deepEqual(resolvedAutoSplit.sharedBank, []);
 
 const clozeDistractorBulk = parseBulkQuizQuestions(`[Medium][Cloze][Final] 今日は【① ___】で② ___ 行く。
 Distractors: 雨 | 帰る

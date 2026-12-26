@@ -522,6 +522,91 @@ export function extractClozeDistractors(
   return distractors;
 }
 
+export interface ClozeCategorizedBanks {
+  vocabBank: string[];
+  grammarBank: string[];
+  sharedBank: string[];
+}
+
+export function resolveClozeWordBanks(
+  questionText: string,
+  correctAnswer: unknown,
+  rawOptions?: unknown
+): ClozeCategorizedBanks {
+  const blanks = parseClozePrompt(questionText).blanks;
+  const answers = normalizeClozeAnswers(correctAnswer);
+  const vocabAnswers: string[] = [];
+  const grammarAnswers: string[] = [];
+
+  answers.forEach((ans, idx) => {
+    if (blanks[idx]?.kind === "vocab") {
+      vocabAnswers.push(ans);
+    } else {
+      grammarAnswers.push(ans);
+    }
+  });
+
+  if (
+    rawOptions &&
+    typeof rawOptions === "object" &&
+    !Array.isArray(rawOptions)
+  ) {
+    const obj = rawOptions as Record<string, unknown>;
+    const hasExplicitSplit =
+      Array.isArray(obj.vocabBank) || Array.isArray(obj.grammarBank);
+
+    if (hasExplicitSplit) {
+      const explicitVocab = Array.isArray(obj.vocabBank)
+        ? obj.vocabBank.map((w) => String(w ?? "").trim()).filter(Boolean)
+        : [];
+      const explicitGrammar = Array.isArray(obj.grammarBank)
+        ? obj.grammarBank.map((w) => String(w ?? "").trim()).filter(Boolean)
+        : [];
+
+      return {
+        vocabBank: ensureClozeWordBankIncludesAnswers(
+          vocabAnswers,
+          explicitVocab
+        ),
+        grammarBank: ensureClozeWordBankIncludesAnswers(
+          grammarAnswers,
+          explicitGrammar
+        ),
+        sharedBank: [],
+      };
+    }
+  }
+
+  const flatBank = normalizeClozeWordBank(rawOptions);
+  const extraDistractors = extractClozeDistractors(answers, flatBank);
+  const vocabBank = ensureClozeWordBankIncludesAnswers(vocabAnswers, []);
+  const grammarBank = ensureClozeWordBankIncludesAnswers(grammarAnswers, []);
+
+  if (extraDistractors.length === 0) {
+    return { vocabBank, grammarBank, sharedBank: [] };
+  }
+  if (grammarAnswers.length === 0) {
+    return {
+      vocabBank: [...vocabBank, ...extraDistractors],
+      grammarBank: [],
+      sharedBank: [],
+    };
+  }
+  if (vocabAnswers.length === 0) {
+    return {
+      vocabBank: [],
+      grammarBank: [...grammarBank, ...extraDistractors],
+      sharedBank: [],
+    };
+  }
+
+  return {
+    vocabBank,
+    grammarBank,
+    sharedBank: extraDistractors,
+  };
+}
+
 export function evaluateClozeAnswers(
   submittedRaw: unknown,
   expectedRaw: unknown
@@ -1351,6 +1436,8 @@ export interface ParsedBulkQuestion {
   questionText: string;
   options?: QuizOptionsMap;
   wordBank?: string[];
+  vocabBank?: string[];
+  grammarBank?: string[];
   correctAnswer: string;
   isCritical?: boolean;
   includeInFinal?: boolean;
@@ -1452,9 +1539,17 @@ const BULK_WIDTH_META_REGEX = /^(?:ImageWidth|Width)\s*[:=]\s*(\d+)%?$/i;
 const BULK_OPTION_LINE_REGEX = /^(\*)?\s*\(?([ABCD])\)?(\*)?\s*[.):\-]\s*(.+)$/i;
 const BULK_PAREN_OPTION_REGEX = /^(\*)?\s*\(([ABCD])\)\s+(.+)$/i;
 const BULK_BANK_META_REGEX =
-  /^(?:Bank|Word\s*Bank|Words|Từ\s*vựng|Khung\s*từ)\s*[:=]\s*(.+)$/i;
+  /^(?:Bank|Word\s*Bank|Words|Khung\s*từ)\s*[:=]\s*(.+)$/i;
+const BULK_VOCAB_BANK_REGEX =
+  /^(?:Vocab(?:ulary)?(?:\s*Bank)?|Từ\s*vựng)\s*[:=]\s*(.+)$/i;
+const BULK_GRAMMAR_BANK_REGEX =
+  /^(?:Grammar(?:\s*Bank)?|Ngữ\s*pháp)\s*[:=]\s*(.+)$/i;
 const BULK_DISTRACTORS_META_REGEX =
   /^(?:Distractors?|Extra(?:\s*Words?)?|Nhiễu)\s*[:=]\s*(.+)$/i;
+const BULK_VOCAB_DISTRACTORS_REGEX =
+  /^(?:Vocab(?:ulary)?\s*Distractors?|Nhiễu\s*từ\s*vựng)\s*[:=]\s*(.+)$/i;
+const BULK_GRAMMAR_DISTRACTORS_REGEX =
+  /^(?:Grammar\s*Distractors?|Nhiễu\s*ngữ\s*pháp)\s*[:=]\s*(.+)$/i;
 const BULK_ANSWER_META_REGEX =
   /^(?:Answers?|Correct(?:\s+Answers?)?|Target|Kanji|Đáp\s*án)\s*[:=]\s*(.*)$/i;
 const BULK_EXPLANATION_META_REGEX =
@@ -1475,7 +1570,11 @@ function isBulkAnswerOrOptionLine(trimmed: string): boolean {
     BULK_OPTION_LINE_REGEX.test(trimmed) ||
     BULK_PAREN_OPTION_REGEX.test(trimmed) ||
     BULK_BANK_META_REGEX.test(trimmed) ||
+    BULK_VOCAB_BANK_REGEX.test(trimmed) ||
+    BULK_GRAMMAR_BANK_REGEX.test(trimmed) ||
     BULK_DISTRACTORS_META_REGEX.test(trimmed) ||
+    BULK_VOCAB_DISTRACTORS_REGEX.test(trimmed) ||
+    BULK_GRAMMAR_DISTRACTORS_REGEX.test(trimmed) ||
     BULK_ANSWER_META_REGEX.test(trimmed) ||
     BULK_EXPLANATION_META_REGEX.test(trimmed)
   );
@@ -1801,7 +1900,11 @@ function blockHasQuestionBody(lines: string[]): boolean {
       BULK_OPTION_LINE_REGEX.test(trimmed) ||
       BULK_PAREN_OPTION_REGEX.test(trimmed) ||
       BULK_BANK_META_REGEX.test(trimmed) ||
+      BULK_VOCAB_BANK_REGEX.test(trimmed) ||
+      BULK_GRAMMAR_BANK_REGEX.test(trimmed) ||
       BULK_DISTRACTORS_META_REGEX.test(trimmed) ||
+      BULK_VOCAB_DISTRACTORS_REGEX.test(trimmed) ||
+      BULK_GRAMMAR_DISTRACTORS_REGEX.test(trimmed) ||
       BULK_ANSWER_META_REGEX.test(trimmed)
     ) {
       return true;
@@ -2065,7 +2168,12 @@ function parseSingleBulkQuestion(params: {
   const hasClozeMeta = bodyLinesRaw.some((raw) => {
     const t = raw.trim();
     return (
-      BULK_BANK_META_REGEX.test(t) || BULK_DISTRACTORS_META_REGEX.test(t)
+      BULK_BANK_META_REGEX.test(t) ||
+      BULK_VOCAB_BANK_REGEX.test(t) ||
+      BULK_GRAMMAR_BANK_REGEX.test(t) ||
+      BULK_DISTRACTORS_META_REGEX.test(t) ||
+      BULK_VOCAB_DISTRACTORS_REGEX.test(t) ||
+      BULK_GRAMMAR_DISTRACTORS_REGEX.test(t)
     );
   });
 
@@ -2104,15 +2212,55 @@ function parseSingleBulkQuestion(params: {
 
   if (questionType === "CLOZE_DRAG") {
     const bankLines: string[] = [];
+    const vocabBankLines: string[] = [];
+    const grammarBankLines: string[] = [];
     const distractorLines: string[] = [];
+    const vocabDistLines: string[] = [];
+    const grammarDistLines: string[] = [];
     const answerRawLines: string[] = [];
     const explanationLines: string[] = [];
-    let activeSection: "bank" | "distractors" | "answer" | "explanation" | null =
-      null;
+    let activeSection:
+      | "bank"
+      | "vocabBank"
+      | "grammarBank"
+      | "distractors"
+      | "vocabDist"
+      | "grammarDist"
+      | "answer"
+      | "explanation"
+      | null = null;
 
     for (const raw of bodyLinesRaw) {
       const line = raw.trim();
       if (!line) continue;
+
+      const vocabDistMatch = line.match(BULK_VOCAB_DISTRACTORS_REGEX);
+      if (vocabDistMatch) {
+        vocabDistLines.push(vocabDistMatch[1].trim());
+        activeSection = "vocabDist";
+        continue;
+      }
+
+      const grammarDistMatch = line.match(BULK_GRAMMAR_DISTRACTORS_REGEX);
+      if (grammarDistMatch) {
+        grammarDistLines.push(grammarDistMatch[1].trim());
+        activeSection = "grammarDist";
+        continue;
+      }
+
+      const vocabBankMatch = line.match(BULK_VOCAB_BANK_REGEX);
+      if (vocabBankMatch) {
+        vocabBankLines.push(vocabBankMatch[1].trim());
+        activeSection = "vocabBank";
+        continue;
+      }
+
+      const grammarBankMatch = line.match(BULK_GRAMMAR_BANK_REGEX);
+      if (grammarBankMatch) {
+        grammarBankLines.push(grammarBankMatch[1].trim());
+        activeSection = "grammarBank";
+        continue;
+      }
 
       const bankMatch = line.match(BULK_BANK_META_REGEX);
       if (bankMatch) {
@@ -2145,7 +2293,11 @@ function parseSingleBulkQuestion(params: {
       }
 
       if (activeSection === "bank") bankLines.push(line);
+      else if (activeSection === "vocabBank") vocabBankLines.push(line);
+      else if (activeSection === "grammarBank") grammarBankLines.push(line);
       else if (activeSection === "distractors") distractorLines.push(line);
+      else if (activeSection === "vocabDist") vocabDistLines.push(line);
+      else if (activeSection === "grammarDist") grammarDistLines.push(line);
       else if (activeSection === "answer") answerRawLines.push(line);
       else if (activeSection === "explanation") explanationLines.push(line);
     }
@@ -2174,27 +2326,71 @@ function parseSingleBulkQuestion(params: {
       };
     }
 
-    const bankFromLine = bankLines
-      .flatMap((line) => line.split(/[|｜]/))
-      .map((w) => w.trim())
-      .filter(Boolean);
-    const distractorsFromLine = distractorLines
-      .flatMap((line) => line.split(/[|｜]/))
-      .map((w) => w.trim())
-      .filter(Boolean);
+    const splitPipe = (lines: string[]) =>
+      lines
+        .flatMap((line) => line.split(/[|｜]/))
+        .map((w) => w.trim())
+        .filter(Boolean);
 
-    const wordBank = ensureClozeWordBankIncludesAnswers(
-      parsedAnswers,
-      bankFromLine.length > 0
-        ? [...bankFromLine, ...distractorsFromLine]
-        : [...parsedAnswers, ...distractorsFromLine]
-    );
+    const bankFromLine = splitPipe(bankLines);
+    const distractorsFromLine = splitPipe(distractorLines);
+    const vocabBankFromLine = splitPipe(vocabBankLines);
+    const grammarBankFromLine = splitPipe(grammarBankLines);
+    const vocabDistFromLine = splitPipe(vocabDistLines);
+    const grammarDistFromLine = splitPipe(grammarDistLines);
+
+    const hasCategorizedLines =
+      vocabBankFromLine.length > 0 ||
+      grammarBankFromLine.length > 0 ||
+      vocabDistFromLine.length > 0 ||
+      grammarDistFromLine.length > 0;
+
+    const vocabAnswers: string[] = [];
+    const grammarAnswers: string[] = [];
+    parsedAnswers.forEach((ans, idx) => {
+      if (parsedCloze.blanks[idx]?.kind === "vocab") vocabAnswers.push(ans);
+      else grammarAnswers.push(ans);
+    });
+
+    let vocabBank: string[] | undefined;
+    let grammarBank: string[] | undefined;
+    let wordBank: string[];
+
+    if (
+      hasCategorizedLines ||
+      (bankFromLine.length === 0 && distractorsFromLine.length === 0)
+    ) {
+      vocabBank = ensureClozeWordBankIncludesAnswers(vocabAnswers, [
+        ...vocabBankFromLine,
+        ...vocabDistFromLine,
+      ]);
+      grammarBank = ensureClozeWordBankIncludesAnswers(grammarAnswers, [
+        ...grammarBankFromLine,
+        ...grammarDistFromLine,
+      ]);
+      wordBank = [...vocabBank, ...grammarBank];
+    } else {
+      const resolved = resolveClozeWordBanks(questionLine, parsedAnswers, {
+        bank: [...bankFromLine, ...distractorsFromLine],
+      });
+      wordBank = [
+        ...resolved.vocabBank,
+        ...resolved.grammarBank,
+        ...resolved.sharedBank,
+      ];
+      if (resolved.sharedBank.length === 0) {
+        vocabBank = resolved.vocabBank;
+        grammarBank = resolved.grammarBank;
+      }
+    }
 
     return {
       question: {
         questionType: "CLOZE_DRAG",
         questionText: finalQuestionText,
         wordBank,
+        vocabBank,
+        grammarBank,
         correctAnswer: serializeClozeAnswers(parsedAnswers),
         isCritical,
         includeInFinal,
@@ -2575,14 +2771,31 @@ export function parseBulkQuizQuestions(
         } else if (qType === "CLOZE_DRAG") {
           const parsedCloze = parseClozePrompt(qText);
           const clozeAns = normalizeClozeAnswers(rawAnsField);
-          const rawBank = Array.isArray(item?.wordBank)
-            ? item.wordBank.map((w: unknown) => String(w ?? "").trim()).filter(Boolean)
-            : Array.isArray(item?.options?.bank)
-            ? item.options.bank.map((w: unknown) => String(w ?? "").trim()).filter(Boolean)
-            : [];
-          const rawDistractors = Array.isArray(item?.distractors)
-            ? item.distractors.map((w: unknown) => String(w ?? "").trim()).filter(Boolean)
-            : [];
+          const toCleanList = (v: unknown) =>
+            Array.isArray(v)
+              ? v.map((w: unknown) => String(w ?? "").trim()).filter(Boolean)
+              : [];
+
+          const rawBank = toCleanList(item?.wordBank).length
+            ? toCleanList(item?.wordBank)
+            : toCleanList(item?.options?.bank);
+          const rawDistractors = toCleanList(item?.distractors);
+          const rawVocabBank = toCleanList(item?.vocabBank).length
+            ? toCleanList(item?.vocabBank)
+            : toCleanList(item?.options?.vocabBank);
+          const rawGrammarBank = toCleanList(item?.grammarBank).length
+            ? toCleanList(item?.grammarBank)
+            : toCleanList(item?.options?.grammarBank);
+          const rawVocabDist = toCleanList(item?.vocabDistractors);
+          const rawGrammarDist = toCleanList(item?.grammarDistractors);
+          const hasSplitJson =
+            Array.isArray(item?.vocabBank) ||
+            Array.isArray(item?.grammarBank) ||
+            Array.isArray(item?.options?.vocabBank) ||
+            Array.isArray(item?.options?.grammarBank) ||
+            rawVocabDist.length > 0 ||
+            rawGrammarDist.length > 0;
+
           if (
             !qText ||
             parsedCloze.blanks.length === 0 ||
@@ -2592,15 +2805,32 @@ export function parseBulkQuizQuestions(
               `JSON item #${idx + 1} (CLOZE_DRAG) requires passage blanks matching correctAnswer length.`
             );
           } else {
+            const resolved = hasSplitJson
+              ? resolveClozeWordBanks(qText, clozeAns, {
+                  vocabBank: [...rawVocabBank, ...rawVocabDist],
+                  grammarBank: [...rawGrammarBank, ...rawGrammarDist],
+                })
+              : resolveClozeWordBanks(qText, clozeAns, {
+                  bank:
+                    rawBank.length > 0
+                      ? [...rawBank, ...rawDistractors]
+                      : [...clozeAns, ...rawDistractors],
+                });
+
             questions.push({
               questionType: "CLOZE_DRAG",
               questionText: qText,
-              wordBank: ensureClozeWordBankIncludesAnswers(
-                clozeAns,
-                rawBank.length > 0
-                  ? [...rawBank, ...rawDistractors]
-                  : [...clozeAns, ...rawDistractors]
-              ),
+              wordBank: [
+                ...resolved.vocabBank,
+                ...resolved.grammarBank,
+                ...resolved.sharedBank,
+              ],
+              ...(resolved.sharedBank.length === 0
+                ? {
+                    vocabBank: resolved.vocabBank,
+                    grammarBank: resolved.grammarBank,
+                  }
+                : {}),
               correctAnswer: serializeClozeAnswers(clozeAns),
               isCritical,
               includeInFinal,
@@ -3020,7 +3250,8 @@ Explanation: 日本語 + で + 書いて + あります = It is written in Japan
 export const DEMO_CLOZE_DRAG_IMPORT_SAMPLE = `[Hard][Cloze][Final] 私は最近、CMとか町でよく流れている曲が気に【① ___】いる。しかし、あのCMは何の② ___ っけ？メロディーが③ ___ からか、聞くたびにいっしょに歌いたくなる。
 
 現在の情報化社会では、メディアから【④ ___】情報を、さまざまな⑤ ___ から分析することが大切だ。
-Bank: 入って | CMだ | 覚えやすい | 流れてくる | 立場 | 忘れて
+Vocab: 入って | 流れてくる | 忘れて
+Grammar: CMだ | 覚えやすい | 立場
 Answers: 入って | CMだ | 覚えやすい | 流れてくる | 立場
 Explanation: Key vocabulary blanks 【①】【④】 and grammar blanks ② ③ ⑤.`;
 

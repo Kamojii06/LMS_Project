@@ -205,6 +205,8 @@ export const quizQuestionSchema = z
     optionC: z.string().optional(),
     optionD: z.string().optional(),
     wordBank: z.array(z.string()).optional().default([]),
+    vocabBank: z.array(z.string()).optional().default([]),
+    grammarBank: z.array(z.string()).optional().default([]),
     correctAnswer: z.string().min(1, { message: "Answer is required" }),
     isCritical: z.boolean().optional().default(false),
     includeInFinal: z.boolean().optional().default(false),

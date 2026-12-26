@@ -7,6 +7,7 @@ import {
   evaluateClozeAnswers,
   parseClozePrompt,
   parseFuriganaParts,
+  resolveClozeWordBanks,
   serializeClozeAnswers,
 } from "@/lib/adaptive-quiz";
 import { cn } from "@/lib/utils";
@@ -30,6 +31,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 interface ClozeDragPadProps {
   questionText: string;
   wordBank: string[];
+  vocabBank?: string[];
+  grammarBank?: string[];
   expectedAnswer: string;
   disabled?: boolean;
   onResult: (result: {
@@ -43,15 +46,16 @@ interface ClozeDragPadProps {
 interface BankChipItem {
   chipIndex: number;
   text: string;
+  category: "vocab" | "grammar" | "shared";
 }
 
-function shuffleBankItems(words: string[]): BankChipItem[] {
-  const items = words.map((text, chipIndex) => ({ chipIndex, text }));
-  for (let i = items.length - 1; i > 0; i--) {
+function shuffleArray<T>(items: T[]): T[] {
+  const arr = [...items];
+  for (let i = arr.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
-    [items[i], items[j]] = [items[j], items[i]];
+    [arr[i], arr[j]] = [arr[j], arr[i]];
   }
-  return items;
+  return arr;
 }
 
 function renderInlineFurigana(text: string) {
@@ -269,6 +273,10 @@ function ClozeBankChip({
         isDragging && "opacity-35 scale-[0.97]",
         isPlaced
           ? "border-dashed border-border bg-muted/35 text-muted-foreground opacity-60 hover:opacity-85"
+          : item.category === "vocab"
+          ? "border-amber-500/35 bg-background hover:border-amber-500 hover:bg-amber-500/10 text-foreground shadow-xs"
+          : item.category === "grammar"
+          ? "border-primary/35 bg-background hover:border-primary hover:bg-primary/10 text-foreground shadow-xs"
           : "border-border bg-background hover:border-primary hover:bg-accent/40 text-foreground shadow-xs"
       )}
     >
@@ -277,7 +285,14 @@ function ClozeBankChip({
       )}
       <span className="leading-snug">{renderInlineFurigana(item.text)}</span>
       {isPlaced && (
-        <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+        <span
+          className={cn(
+            "rounded px-1.5 py-0.5 text-[10px] font-semibold",
+            item.category === "vocab"
+              ? "bg-amber-500/20 text-amber-700 dark:text-amber-300"
+              : "bg-primary/10 text-primary"
+          )}
+        >
           {placedLabel}
         </span>
       )}
@@ -316,19 +331,68 @@ function ClozeBankDropZone({
 export function ClozeDragPad({
   questionText,
   wordBank,
+  vocabBank,
+  grammarBank,
   expectedAnswer,
   disabled = false,
   onResult,
 }: ClozeDragPadProps) {
   const parsed = useMemo(() => parseClozePrompt(questionText), [questionText]);
-  const [bankItems] = useState<BankChipItem[]>(() =>
-    shuffleBankItems(wordBank)
-  );
+  const [categorizedItems] = useState<{
+    vocabItems: BankChipItem[];
+    grammarItems: BankChipItem[];
+    sharedItems: BankChipItem[];
+  }>(() => {
+    const hasExplicitSplit =
+      (vocabBank?.length ?? 0) > 0 || (grammarBank?.length ?? 0) > 0;
+    const resolved = resolveClozeWordBanks(
+      questionText,
+      expectedAnswer,
+      hasExplicitSplit
+        ? {
+            vocabBank: vocabBank ?? [],
+            grammarBank: grammarBank ?? [],
+          }
+        : wordBank
+    );
 
-  const chipTextByIndex = useMemo(
-    () => new Map(bankItems.map((item) => [item.chipIndex, item.text])),
-    [bankItems]
-  );
+    let nextIndex = 0;
+    const toItems = (
+      words: string[],
+      category: "vocab" | "grammar" | "shared"
+    ): BankChipItem[] =>
+      shuffleArray(
+        words.map((text) => ({
+          chipIndex: nextIndex++,
+          text,
+          category,
+        }))
+      );
+
+    return {
+      vocabItems: toItems(resolved.vocabBank, "vocab"),
+      grammarItems: toItems(resolved.grammarBank, "grammar"),
+      sharedItems: toItems(resolved.sharedBank, "shared"),
+    };
+  });
+
+  const { vocabItems, grammarItems, sharedItems } = categorizedItems;
+
+  const chipTextByIndex = useMemo(() => {
+    const map = new Map<number, string>();
+    for (const item of [...vocabItems, ...grammarItems, ...sharedItems]) {
+      map.set(item.chipIndex, item.text);
+    }
+    return map;
+  }, [vocabItems, grammarItems, sharedItems]);
+
+  const chipCategoryByIndex = useMemo(() => {
+    const map = new Map<number, "vocab" | "grammar" | "shared">();
+    for (const item of [...vocabItems, ...grammarItems, ...sharedItems]) {
+      map.set(item.chipIndex, item.category);
+    }
+    return map;
+  }, [vocabItems, grammarItems, sharedItems]);
 
   const [slots, setSlots] = useState<Array<number | null>>(() =>
     Array.from({ length: parsed.blanks.length }, () => null)
@@ -488,10 +552,19 @@ export function ClozeDragPad({
         next[selectedSlotIndex] = chipIndex;
         return next;
       }
-      const firstEmpty = prev.indexOf(null);
-      if (firstEmpty === -1) return prev;
+      const category = chipCategoryByIndex.get(chipIndex);
+      let targetIdx = -1;
+      if (category === "vocab" || category === "grammar") {
+        targetIdx = prev.findIndex(
+          (val, idx) => val === null && parsed.blanks[idx]?.kind === category
+        );
+      }
+      if (targetIdx === -1) {
+        targetIdx = prev.indexOf(null);
+      }
+      if (targetIdx === -1) return prev;
       const next = [...prev];
-      next[firstEmpty] = chipIndex;
+      next[targetIdx] = chipIndex;
       return next;
     });
     setSelectedSlotIndex(null);
@@ -619,17 +692,107 @@ export function ClozeDragPad({
             )}
           </div>
 
-          <div className="flex flex-wrap gap-2">
-            {bankItems.map((item) => (
-              <ClozeBankChip
-                key={item.chipIndex}
-                item={item}
-                placedLabel={placedLabelByChip.get(item.chipIndex) ?? null}
-                disabled={disabled}
-                onClick={() => handleBankClick(item.chipIndex)}
-              />
-            ))}
+          <div
+            className={cn(
+              "grid gap-3",
+              vocabItems.length > 0 && grammarItems.length > 0
+                ? "grid-cols-1 md:grid-cols-2"
+                : "grid-cols-1"
+            )}
+          >
+            {vocabItems.length > 0 && (
+              <div className="rounded-lg border border-amber-500/35 bg-amber-500/[0.04] p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-800 dark:text-amber-300">
+                    <span className="rounded border border-dashed border-amber-500/70 bg-amber-500/15 px-1.5 py-0.5 text-[11px]">
+                      【】
+                    </span>
+                    Vocabulary
+                  </span>
+                  <span className="text-[11px] text-muted-foreground tabular-nums">
+                    {
+                      vocabItems.filter(
+                        (i) => !placedLabelByChip.has(i.chipIndex)
+                      ).length
+                    }
+                    /{vocabItems.length} left
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {vocabItems.map((item) => (
+                    <ClozeBankChip
+                      key={item.chipIndex}
+                      item={item}
+                      placedLabel={placedLabelByChip.get(item.chipIndex) ?? null}
+                      disabled={disabled}
+                      onClick={() => handleBankClick(item.chipIndex)}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {grammarItems.length > 0 && (
+              <div className="rounded-lg border border-primary/30 bg-primary/[0.04] p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary">
+                    <span className="border-b-2 border-dashed border-primary/65 bg-primary/10 px-1.5 py-0.5 text-[11px]">
+                      ___
+                    </span>
+                    Grammar
+                  </span>
+                  <span className="text-[11px] text-muted-foreground tabular-nums">
+                    {
+                      grammarItems.filter(
+                        (i) => !placedLabelByChip.has(i.chipIndex)
+                      ).length
+                    }
+                    /{grammarItems.length} left
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {grammarItems.map((item) => (
+                    <ClozeBankChip
+                      key={item.chipIndex}
+                      item={item}
+                      placedLabel={placedLabelByChip.get(item.chipIndex) ?? null}
+                      disabled={disabled}
+                      onClick={() => handleBankClick(item.chipIndex)}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
+
+          {sharedItems.length > 0 && (
+            <div className="mt-3 rounded-lg border border-border/80 bg-muted/20 p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-muted-foreground">
+                  Other Words
+                </span>
+                <span className="text-[11px] text-muted-foreground tabular-nums">
+                  {
+                    sharedItems.filter(
+                      (i) => !placedLabelByChip.has(i.chipIndex)
+                    ).length
+                  }
+                  /{sharedItems.length} left
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {sharedItems.map((item) => (
+                  <ClozeBankChip
+                    key={item.chipIndex}
+                    item={item}
+                    placedLabel={placedLabelByChip.get(item.chipIndex) ?? null}
+                    disabled={disabled}
+                    onClick={() => handleBankClick(item.chipIndex)}
+                  />
+                ))}
+              </div>
+            </div>
+          )}
         </ClozeBankDropZone>
 
         {!disabled && (

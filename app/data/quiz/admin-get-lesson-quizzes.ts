@@ -2,11 +2,11 @@ import "server-only";
 
 import { requireAdmin } from "@/app/data/admin/require-admin";
 import {
-  normalizeClozeWordBank,
   normalizeQuestionImage,
   normalizeQuizOptions,
   QuestionType,
   QuizDifficultyLevel,
+  resolveClozeWordBanks,
 } from "@/lib/adaptive-quiz";
 import { prisma } from "@/lib/db";
 
@@ -97,16 +97,25 @@ export async function adminGetLessonQuizzesData(
     prerequisiteQuizIds: quiz.prerequisites.map((p) => p.prerequisiteQuizId),
     questions: quiz.questions.map((q) => {
       const qType = (q.questionType as QuestionType) || "MULTIPLE_CHOICE";
+      const clozeBanks =
+        qType === "CLOZE_DRAG"
+          ? resolveClozeWordBanks(q.questionText, q.correctAnswer, q.options)
+          : null;
       return {
         id: q.id,
         quizId: q.quizId,
         questionType: qType,
         questionText: q.questionText,
         options: normalizeQuizOptions(q.options),
-        wordBank:
-          qType === "CLOZE_DRAG"
-            ? normalizeClozeWordBank(q.options, q.correctAnswer)
-            : [],
+        wordBank: clozeBanks
+          ? [
+              ...clozeBanks.vocabBank,
+              ...clozeBanks.grammarBank,
+              ...clozeBanks.sharedBank,
+            ]
+          : [],
+        vocabBank: clozeBanks?.vocabBank ?? [],
+        grammarBank: clozeBanks?.grammarBank ?? [],
         correctAnswer: q.correctAnswer,
         isCritical: Boolean(q.isCritical),
         includeInFinal: Boolean(q.includeInFinal),
