@@ -8,9 +8,11 @@ import {
   computeAdaptiveRecommendation,
   computeRequiredCorrectCount,
   evaluateAdaptiveTransition,
+  isStarOrderAnswerCorrect,
   isTextAnswerCorrect,
   normalizeQuestionImage,
   normalizeQuizOptions,
+  normalizeStarOrderAnswer,
   QuestionType,
   QuizDifficultyLevel,
   QuizOptionKey,
@@ -219,6 +221,37 @@ export async function submitQuizAttemptAction(
             options: normalizeQuizOptions(dbQ.options),
             selectedOption: selectedKey,
             correctAnswer: correctKey,
+            isCritical: Boolean(dbQ.isCritical),
+            difficulty: dbQ.difficulty as QuizDifficultyLevel,
+            explanation: dbQ.explanation ?? null,
+            image: normalizeQuestionImage(dbQ.image),
+            isCorrect,
+          };
+        }
+
+        if (qType === "STAR_ORDER") {
+          const submittedOrder =
+            normalizeStarOrderAnswer(sub.textAnswer ?? "") ??
+            (sub.textAnswer ?? "").trim().toUpperCase();
+          const normalizedExpected =
+            normalizeStarOrderAnswer(dbQ.correctAnswer) ??
+            dbQ.correctAnswer.trim().toUpperCase();
+          const isCorrect = isStarOrderAnswerCorrect(
+            submittedOrder,
+            normalizedExpected
+          );
+
+          if (isCorrect) {
+            correctCount++;
+          }
+
+          return {
+            questionId: dbQ.id,
+            questionType: "STAR_ORDER",
+            questionText: dbQ.questionText,
+            options: normalizeQuizOptions(dbQ.options),
+            textAnswer: submittedOrder,
+            correctAnswer: normalizedExpected,
             isCritical: Boolean(dbQ.isCritical),
             difficulty: dbQ.difficulty as QuizDifficultyLevel,
             explanation: dbQ.explanation ?? null,

@@ -4,7 +4,12 @@ import { QuestionImageView } from "@/components/quiz/QuestionImageView";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { QUIZ_OPTION_KEYS, QuizDifficultyLevel } from "@/lib/adaptive-quiz";
+import {
+  formatStarOrderSentence,
+  formatStarOrderSequence,
+  QUIZ_OPTION_KEYS,
+  QuizDifficultyLevel,
+} from "@/lib/adaptive-quiz";
 import { cn } from "@/lib/utils";
 import {
   ArrowLeft,
@@ -110,6 +115,14 @@ export default async function QuizAttemptReviewPage({
           ) : (
             attempt.answers.map((item, idx) => {
               const isMcq = item.questionType === "MULTIPLE_CHOICE";
+              const isStarOrder = item.questionType === "STAR_ORDER";
+              const starUserSentence =
+                isStarOrder && item.textAnswer
+                  ? formatStarOrderSentence(item.textAnswer, item.options)
+                  : "";
+              const starCorrectSentence = isStarOrder
+                ? formatStarOrderSentence(item.correctAnswer, item.options)
+                : "";
 
               return (
                 <div
@@ -156,7 +169,10 @@ export default async function QuizAttemptReviewPage({
                   <div className="font-medium leading-snug">
                     <PromptText
                       text={item.questionText}
-                      enableUnderline={!isMcq}
+                      enableUnderline={
+                        item.questionType === "HANDWRITING" ||
+                        item.questionType === "TEXT_INPUT"
+                      }
                     />
                   </div>
                   {item.image && <QuestionImageView image={item.image} />}
@@ -189,6 +205,40 @@ export default async function QuizAttemptReviewPage({
                         );
                       })}
                     </div>
+                  ) : isStarOrder ? (
+                    <div className="space-y-2 text-xs">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {QUIZ_OPTION_KEYS.map((optKey) => (
+                          <div
+                            key={optKey}
+                            className="flex items-start gap-2 rounded-md border bg-background/70 px-3 py-1.5 text-muted-foreground"
+                          >
+                            <span className="font-semibold shrink-0 text-foreground">
+                              {optKey}.
+                            </span>
+                            <span className="flex-1">
+                              {item.options[optKey]}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                      <p className="text-muted-foreground">
+                        Your answer:{" "}
+                        <span className="font-medium text-foreground">
+                          {item.textAnswer
+                            ? `${formatStarOrderSequence(item.textAnswer)}${
+                                starUserSentence ? ` (${starUserSentence})` : ""
+                              }`
+                            : "None"}
+                        </span>
+                      </p>
+                      {!item.isCorrect && (
+                        <p className="text-emerald-700 dark:text-emerald-400 font-medium">
+                          Correct: {formatStarOrderSequence(item.correctAnswer)}
+                          {starCorrectSentence ? ` (${starCorrectSentence})` : ""}
+                        </p>
+                      )}
+                    </div>
                   ) : (
                     <div className="text-xs space-y-1">
                       <p className="text-muted-foreground">
@@ -205,7 +255,7 @@ export default async function QuizAttemptReviewPage({
                     </div>
                   )}
 
-                  {!item.isCorrect && item.explanation && (
+                  {item.explanation && (
                     <div className="flex items-start gap-2 rounded-md bg-background/85 border px-3 py-2.5 text-xs text-muted-foreground">
                       <Lightbulb className="size-3.5 text-amber-500 shrink-0 mt-0.5" />
                       <div className="flex-1 min-w-0">

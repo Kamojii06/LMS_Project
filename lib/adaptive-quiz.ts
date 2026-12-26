@@ -10,6 +10,7 @@ export const QUESTION_TYPES = [
   "MULTIPLE_CHOICE",
   "HANDWRITING",
   "TEXT_INPUT",
+  "STAR_ORDER",
 ] as const;
 export type QuestionType = (typeof QUESTION_TYPES)[number];
 
@@ -197,6 +198,127 @@ export function isTextAnswerCorrect(
     const compactExp = normExp.replace(/\s+/g, "");
     return compactSub === compactExp && /[^\x00-\x7F]/.test(compactExp);
   });
+}
+
+const DIGIT_TO_OPTION_KEY: Record<string, QuizOptionKey> = {
+  "1": "A",
+  "2": "B",
+  "3": "C",
+  "4": "D",
+};
+
+export function normalizeStarOrderAnswer(raw: string): string | null {
+  if (!raw) return null;
+  const cleaned = raw
+    .normalize("NFKC")
+    .trim()
+    .toUpperCase()
+    .replace(/[\s,;\-/→>⇒・、。.]+/g, "")
+    .replace(/[1-4]/g, (d) => DIGIT_TO_OPTION_KEY[d] ?? d);
+
+  if (!/^[ABCD]{4}$/.test(cleaned)) return null;
+  if (new Set(cleaned.split("")).size !== 4) return null;
+  return cleaned;
+}
+
+export function isStarOrderAnswerCorrect(
+  submitted: string,
+  expected: string
+): boolean {
+  const normSub = normalizeStarOrderAnswer(submitted);
+  const normExp = normalizeStarOrderAnswer(expected);
+  return Boolean(normSub && normExp && normSub === normExp);
+}
+
+export function formatStarOrderSequence(order: string): string {
+  const norm = normalizeStarOrderAnswer(order);
+  if (!norm) return order.trim();
+  return norm.split("").join(" → ");
+}
+
+export function formatStarOrderSentence(
+  order: string,
+  options: QuizOptionsMap
+): string {
+  const norm = normalizeStarOrderAnswer(order);
+  if (!norm) return "";
+  return norm
+    .split("")
+    .map((key) => options[key as QuizOptionKey]?.trim() || key)
+    .filter(Boolean)
+    .join(" ");
+}
+
+export interface ParsedStarOrderPrompt {
+  contextText: string | null;
+  hasInlineSlots: boolean;
+  segments: string[];
+  starSlotIndex: number;
+  mainText: string;
+}
+
+const STAR_SLOT_TOKEN_REGEX =
+  /(?:\[[★☆]\]|（[★☆]）|\([★☆]\)|\[[ \u3000_＿—─]*\]|\([ \u3000_＿—─]*\)|（[ \u3000_＿—─]*）|[_＿—─]*[★☆][_＿—─]*|_{2,}|＿+|[—─]{2,}|[□⬜☐]|(?<![A-Za-z0-9_])_(?![A-Za-z0-9_]))/g;
+
+export function parseStarOrderPrompt(prompt: string): ParsedStarOrderPrompt {
+  if (!prompt) {
+    return {
+      contextText: null,
+      hasInlineSlots: false,
+      segments: [""],
+      starSlotIndex: -1,
+      mainText: "",
+    };
+  }
+
+  let contextText: string | null = null;
+  let mainText = prompt;
+  const ctxMatch = prompt.match(/^:::context\n([\s\S]*?)\n:::\s*/);
+  if (ctxMatch) {
+    contextText = ctxMatch[1];
+    mainText = prompt.slice(ctxMatch[0].length);
+  }
+
+  const regex = new RegExp(STAR_SLOT_TOKEN_REGEX.source, "g");
+  const matches: Array<{ index: number; end: number; token: string }> = [];
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(mainText)) !== null) {
+    matches.push({
+      index: match.index,
+      end: match.index + match[0].length,
+      token: match[0],
+    });
+  }
+
+  if (matches.length !== 4) {
+    return {
+      contextText,
+      hasInlineSlots: false,
+      segments: [mainText],
+      starSlotIndex: -1,
+      mainText,
+    };
+  }
+
+  const segments: string[] = [];
+  let cursor = 0;
+  let starSlotIndex = -1;
+  matches.forEach((m, idx) => {
+    segments.push(mainText.slice(cursor, m.index));
+    if (starSlotIndex === -1 && /[★☆]/.test(m.token)) {
+      starSlotIndex = idx;
+    }
+    cursor = m.end;
+  });
+  segments.push(mainText.slice(cursor));
+
+  return {
+    contextText,
+    hasInlineSlots: true,
+    segments,
+    starSlotIndex,
+    mainText,
+  };
 }
 
 const LOOKALIKE_CHAR_GROUPS: string[][] = [
@@ -990,6 +1112,18 @@ function normalizeBulkQuestionType(
   ) {
     return "MULTIPLE_CHOICE";
   }
+  if (
+    normalized === "star_order" ||
+    normalized === "starorder" ||
+    normalized === "star" ||
+    normalized === "★" ||
+    normalized === "☆" ||
+    normalized === "order" ||
+    normalized === "reorder" ||
+    normalized === "arrange"
+  ) {
+    return "STAR_ORDER";
+  }
   return fallback;
 }
 
@@ -1005,7 +1139,7 @@ const BULK_ANSWER_META_REGEX =
 const BULK_EXPLANATION_META_REGEX =
   /^(?:Explanation|Explain|Note|Giải\s*thích)\s*[:=]\s*(.+)$/i;
 const BULK_EXPLICIT_Q_HEADER_REGEX =
-  /^(?:\[(?:Easy|Medium|Hard|Handwriting|Handwritting|Write|Kanji|Text[\s_-]?Input|Input|Text|Multiple[\s_-]?Choice|MCQ|Choice|Critical|Knockout)\]|(?:Q|Question|Câu|Bài)\s*\d+\s*[:.)]|\d+\s*[:.)]\s+)/i;
+  /^(?:\[(?:Easy|Medium|Hard|Handwriting|Handwritting|Write|Kanji|Text[\s_-]?Input|Input|Text|Multiple[\s_-]?Choice|MCQ|Choice|Star(?:[\s_-]?Order)?|★|Order|Reorder|Arrange|Critical|Knockout)\]|(?:Q|Question|Câu|Bài)\s*\d+\s*[:.)]|\d+\s*[:.)]\s+)/i;
 
 function isBulkImageMetaLine(trimmed: string): boolean {
   return (
@@ -1026,9 +1160,9 @@ function isBulkAnswerOrOptionLine(trimmed: string): boolean {
 
 function extractAnswerKeyBlock(input: string): {
   cleanedText: string;
-  answerMap: Map<number, QuizOptionKey>;
+  answerMap: Map<number, string>;
 } {
-  const answerMap = new Map<number, QuizOptionKey>();
+  const answerMap = new Map<number, string>();
   const lines = input.split("\n");
   const keptLines: string[] = [];
 
@@ -1068,12 +1202,16 @@ function extractAnswerKeyBlock(input: string): {
   }
 
   const answerText = answerLines.join(" ");
-  const pairRegex = /(\d+)\s*[:.)\-]?\s*([A-Da-d])\b/g;
+  const pairRegex =
+    /(\d+)\s*[:.)\-]?\s*([A-Da-d](?:[ \t,\-→>]+[A-Da-d]){3}|[A-Da-d]{4}|[A-Da-d])\b/g;
   let match: RegExpExecArray | null;
   while ((match = pairRegex.exec(answerText)) !== null) {
     const num = Number(match[1]);
-    const opt = match[2].toUpperCase() as QuizOptionKey;
-    if (num > 0) answerMap.set(num, opt);
+    const rawAns = match[2].trim();
+    if (num > 0) {
+      const starNorm = normalizeStarOrderAnswer(rawAns);
+      answerMap.set(num, starNorm ?? rawAns.toUpperCase());
+    }
   }
 
   return { cleanedText: keptLines.join("\n"), answerMap };
@@ -1377,7 +1515,7 @@ function parseSingleBulkQuestion(params: {
   defaultQuestionType: QuestionType;
   diagrams: string[];
   assets: BulkImportAssets;
-  answerMap: Map<number, QuizOptionKey>;
+  answerMap: Map<number, string>;
   groupContext?: {
     groupId: string;
     groupTitle: string;
@@ -1506,7 +1644,7 @@ function parseSingleBulkQuestion(params: {
     }
 
     const typeMatch = questionLine.match(
-      /^\[(Handwriting|Handwritting|Write|Kanji|Text[\s_-]?Input|Input|Text|Multiple[\s_-]?Choice|MCQ|Choice)\]\s*([\s\S]+)$/i
+      /^\[(Handwriting|Handwritting|Write|Kanji|Text[\s_-]?Input|Input|Text|Multiple[\s_-]?Choice|MCQ|Choice|Star(?:[\s_-]?Order)?|★|Order|Reorder|Arrange)\]\s*([\s\S]+)$/i
     );
     if (typeMatch) {
       questionType = normalizeBulkQuestionType(typeMatch[1], defaultQuestionType);
@@ -1540,13 +1678,29 @@ function parseSingleBulkQuestion(params: {
 
   const displayLabel = sourceNumber ? `Câu ${sourceNumber}` : label;
 
-  if (!hasExplicitTypeTag && questionType !== "MULTIPLE_CHOICE") {
-    const hasMcqOptions = bodyLinesRaw.some((raw) => {
-      const t = raw.trim();
-      return BULK_OPTION_LINE_REGEX.test(t) || BULK_PAREN_OPTION_REGEX.test(t);
-    });
-    if (hasMcqOptions) {
+  const hasMcqOptions = bodyLinesRaw.some((raw) => {
+    const t = raw.trim();
+    return BULK_OPTION_LINE_REGEX.test(t) || BULK_PAREN_OPTION_REGEX.test(t);
+  });
+
+  if (!hasExplicitTypeTag && hasMcqOptions) {
+    if (questionType !== "MULTIPLE_CHOICE" && questionType !== "STAR_ORDER") {
       questionType = "MULTIPLE_CHOICE";
+    }
+    if (questionType === "MULTIPLE_CHOICE") {
+      const hasInlineStarOrder = bodyLinesRaw.some((raw) => {
+        const m = raw.trim().match(BULK_ANSWER_META_REGEX);
+        return Boolean(m && normalizeStarOrderAnswer(m[1]));
+      });
+      const mappedRaw =
+        (sourceNumber !== null ? answerMap.get(sourceNumber) : undefined) ??
+        answerMap.get(seqIndex);
+      if (
+        hasInlineStarOrder ||
+        (mappedRaw && normalizeStarOrderAnswer(mappedRaw) !== null)
+      ) {
+        questionType = "STAR_ORDER";
+      }
     }
   }
 
@@ -1557,6 +1711,97 @@ function parseSingleBulkQuestion(params: {
   const finalImage =
     image ??
     (groupContext?.sharedImage ? { ...groupContext.sharedImage } : undefined);
+
+  if (questionType === "STAR_ORDER") {
+    const options: Partial<QuizOptionsMap> = {};
+    let rawOrderAnswer = "";
+    const explanationLines: string[] = [];
+    let lastSection: "option" | "explanation" | null = null;
+    let lastOptionKey: QuizOptionKey | null = null;
+
+    for (const raw of bodyLinesRaw) {
+      const line = raw.trim();
+
+      const answerLineMatch = line.match(BULK_ANSWER_META_REGEX);
+      if (answerLineMatch) {
+        rawOrderAnswer = answerLineMatch[1].trim();
+        lastSection = null;
+        continue;
+      }
+
+      const explanationMatch = line.match(BULK_EXPLANATION_META_REGEX);
+      if (explanationMatch) {
+        explanationLines.push(explanationMatch[1].trim());
+        lastSection = "explanation";
+        continue;
+      }
+
+      const optMatch = line.match(BULK_OPTION_LINE_REGEX);
+      if (optMatch) {
+        const key = optMatch[2].toUpperCase() as QuizOptionKey;
+        options[key] = optMatch[4].trim();
+        lastSection = "option";
+        lastOptionKey = key;
+        continue;
+      }
+
+      const parenOptMatch = line.match(BULK_PAREN_OPTION_REGEX);
+      if (parenOptMatch) {
+        const key = parenOptMatch[2].toUpperCase() as QuizOptionKey;
+        options[key] = parenOptMatch[3].trim();
+        lastSection = "option";
+        lastOptionKey = key;
+        continue;
+      }
+
+      if (lastSection === "option" && lastOptionKey && line) {
+        options[lastOptionKey] = `${options[lastOptionKey] ?? ""} ${line}`.trim();
+      } else if (lastSection === "explanation" && line) {
+        explanationLines.push(line);
+      }
+    }
+
+    if (!rawOrderAnswer) {
+      rawOrderAnswer =
+        (sourceNumber !== null ? answerMap.get(sourceNumber) : undefined) ??
+        answerMap.get(seqIndex) ??
+        "";
+    }
+
+    const normalizedOrder = normalizeStarOrderAnswer(rawOrderAnswer);
+    if (
+      !questionLine ||
+      !options.A ||
+      !options.B ||
+      !options.C ||
+      !options.D ||
+      !normalizedOrder
+    ) {
+      return {
+        question: null,
+        errors: [
+          `${displayLabel} must include options A-D and a 4-letter order in "Answer: ..." (e.g. Answer: B A D C).`,
+        ],
+      };
+    }
+
+    return {
+      question: {
+        questionType: "STAR_ORDER",
+        questionText: finalQuestionText,
+        options: options as QuizOptionsMap,
+        correctAnswer: normalizedOrder,
+        isCritical,
+        explanation: explanationLines.join("\n").trim() || undefined,
+        difficulty,
+        image: finalImage,
+        groupId: groupContext?.groupId,
+        groupTitle: groupContext?.groupTitle,
+        hasCode,
+      },
+      errors: [],
+    };
+  }
 
   if (questionType !== "MULTIPLE_CHOICE") {
     let targetAnswer = "";
@@ -1663,10 +1908,12 @@ function parseSingleBulkQuestion(params: {
   }
 
   if (!correctAnswer) {
-    correctAnswer =
+    const mappedAns =
       (sourceNumber !== null ? answerMap.get(sourceNumber) : undefined) ??
-      answerMap.get(seqIndex) ??
-      null;
+      answerMap.get(seqIndex);
+    if (mappedAns && /^[ABCD]$/.test(mappedAns)) {
+      correctAnswer = mappedAns as QuizOptionKey;
+    }
   }
 
   if (
@@ -1788,6 +2035,32 @@ export function parseBulkQuizQuestions(
               questionText: qText,
               options: opts,
               correctAnswer: ansKey,
+              isCritical,
+              explanation: explanation || undefined,
+              difficulty: diff,
+              image,
+              hasCode,
+            });
+          }
+        } else if (qType === "STAR_ORDER") {
+          const normOrder = normalizeStarOrderAnswer(ansRaw);
+          if (
+            !qText ||
+            !opts.A ||
+            !opts.B ||
+            !opts.C ||
+            !opts.D ||
+            !normOrder
+          ) {
+            errors.push(
+              `JSON item #${idx + 1} (STAR_ORDER) requires questionText, options A-D, and a 4-letter correctAnswer (e.g. "DABC").`
+            );
+          } else {
+            questions.push({
+              questionType: "STAR_ORDER",
+              questionText: qText,
+              options: opts,
+              correctAnswer: normOrder,
               isCritical,
               explanation: explanation || undefined,
               difficulty: diff,
@@ -2184,6 +2457,22 @@ Explanation: 5 = 4 + 1 = 101 in base 2.
 [Medium][Text Input][Critical] Which SQL clause filters grouped aggregate results?
 Answer: HAVING|having
 Explanation: HAVING filters groups created by GROUP BY, whereas WHERE filters individual rows.`;
+
+export const DEMO_STAR_ORDER_IMPORT_SAMPLE = `[Easy][Star Order] きのうのテストは ___ ___ ★ ___ なかった。
+A. 思った
+B. ほど
+C. むずかしく
+D. あまり
+Answer: D A B C
+Explanation: あまり + 思った + ほど + むずかしくなかった = It was not as difficult as I thought.
+
+[Medium][Star Order][Critical] この本は ___ ___ ★ ___ います。
+A. 書いて
+B. で
+C. 日本語
+D. あり
+Answer: C B A D
+Explanation: 日本語 + で + 書いて + あります = It is written in Japanese.`;
 
 export interface AdaptiveQuizNode {
   id: string;

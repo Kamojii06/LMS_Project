@@ -8,17 +8,23 @@ import {
   DEMO_HANDWRITING_IMPORT_SAMPLE,
   DEMO_MIXED_IMPORT_SAMPLE,
   DEMO_QUIZLET_IMPORT_SAMPLE,
+  DEMO_STAR_ORDER_IMPORT_SAMPLE,
   DEMO_TEXT_INPUT_IMPORT_SAMPLE,
   evaluateAdaptiveTransition,
   evaluateHandwritingRecognition,
+  formatStarOrderSentence,
+  formatStarOrderSequence,
   hasPrerequisiteCycle,
   isScorePassingChapterRatio,
+  isStarOrderAnswerCorrect,
   isTextAnswerCorrect,
   normalizeAttemptAnswers,
   normalizeQuestionImage,
+  normalizeStarOrderAnswer,
   parseBulkQuizQuestions,
   parseFuriganaParts,
   parsePromptSegments,
+  parseStarOrderPrompt,
   resolveActiveDifficulty,
   sampleAdaptiveQuestions,
   simulateLearnerProfiles,
@@ -619,5 +625,152 @@ const hwValidStrokes = evaluateHandwritingRecognition({
   boxStrokeCounts: [17],
 });
 assert.equal(hwValidStrokes.isCorrect, true);
+
+console.log("7. Testing JLPT Star Order (STAR_ORDER) Helpers & Bulk Import...");
+assert.equal(normalizeStarOrderAnswer("DABC"), "DABC");
+assert.equal(normalizeStarOrderAnswer("d a b c"), "DABC");
+assert.equal(normalizeStarOrderAnswer("D-A-B-C"), "DABC");
+assert.equal(normalizeStarOrderAnswer("D -> A -> B -> C"), "DABC");
+assert.equal(normalizeStarOrderAnswer("D → A → B → C"), "DABC");
+assert.equal(normalizeStarOrderAnswer("4 1 2 3"), "DABC");
+assert.equal(normalizeStarOrderAnswer("AABC"), null);
+assert.equal(normalizeStarOrderAnswer("ABC"), null);
+assert.equal(normalizeStarOrderAnswer("ABCE"), null);
+assert.equal(normalizeStarOrderAnswer(""), null);
+
+assert.equal(isStarOrderAnswerCorrect("d a b c", "DABC"), true);
+assert.equal(isStarOrderAnswerCorrect("DBAC", "DABC"), false);
+assert.equal(formatStarOrderSequence("DABC"), "D → A → B → C");
+assert.equal(
+  formatStarOrderSentence("DABC", {
+    A: "思った",
+    B: "ほど",
+    C: "むずかしく",
+    D: "あまり",
+  }),
+  "あまり 思った ほど むずかしく"
+);
+
+const starInline = parseStarOrderPrompt("きのうのテストは ___ ___ ★ ___ なかった。");
+assert.equal(starInline.hasInlineSlots, true);
+assert.equal(starInline.starSlotIndex, 2);
+assert.equal(starInline.segments.length, 5);
+assert.equal(starInline.segments[0], "きのうのテストは ");
+assert.equal(starInline.segments[4], " なかった。");
+
+const starFullwidth = parseStarOrderPrompt("今日は ＿＿ ＿＿ ＿★＿ ＿＿ です。");
+assert.equal(starFullwidth.hasInlineSlots, true);
+assert.equal(starFullwidth.starSlotIndex, 2);
+
+const starParen = parseStarOrderPrompt("（　）（　）（★）（　）");
+assert.equal(starParen.hasInlineSlots, true);
+assert.equal(starParen.starSlotIndex, 2);
+assert.equal(starParen.segments[0], "");
+assert.equal(starParen.segments[4], "");
+
+const starWithContext = parseStarOrderPrompt(
+  ":::context\nLine 1\nLine 2\n:::\n\nA [_] [_] [★] [_] B"
+);
+assert.equal(starWithContext.contextText, "Line 1\nLine 2");
+assert.equal(starWithContext.hasInlineSlots, true);
+assert.equal(starWithContext.starSlotIndex, 2);
+
+const starFallback = parseStarOrderPrompt("Arrange ___ ___ in order");
+assert.equal(starFallback.hasInlineSlots, false);
+assert.equal(starFallback.starSlotIndex, -1);
+
+const demoStarParsed = parseBulkQuizQuestions(DEMO_STAR_ORDER_IMPORT_SAMPLE);
+assert.equal(demoStarParsed.errors.length, 0);
+assert.equal(demoStarParsed.questions.length, 2);
+assert.equal(demoStarParsed.questions[0].questionType, "STAR_ORDER");
+assert.equal(demoStarParsed.questions[0].correctAnswer, "DABC");
+assert.equal(demoStarParsed.questions[1].correctAnswer, "CBAD");
+assert.equal(demoStarParsed.questions[1].isCritical, true);
+
+const starBulkVariants = parseBulkQuizQuestions(`[Easy][Star] 1 ___ ___ ★ ___ です。
+A. one
+B. two
+C. three
+D. four
+Answer: B-D-A-C
+
+[Medium][★] 2 ___ ___ ★ ___ です。
+A. a
+B. b
+C. c
+D. d
+Answer: 3 1 4 2
+
+3. Auto-detected ___ ___ ★ ___ です。
+A. p
+B. q
+C. r
+D. s
+Answer: D A B C`);
+assert.equal(starBulkVariants.errors.length, 0);
+assert.equal(starBulkVariants.questions.length, 3);
+assert.deepEqual(
+  starBulkVariants.questions.map((q) => q.questionType),
+  ["STAR_ORDER", "STAR_ORDER", "STAR_ORDER"]
+);
+assert.deepEqual(
+  starBulkVariants.questions.map((q) => q.correctAnswer),
+  ["BDAC", "CADB", "DABC"]
+);
+
+const starAnswerKeyMixed = parseBulkQuizQuestions(`Câu 1. ___ ___ ★ ___ 。
+A. a
+B. b
+C. c
+D. d
+
+Câu 2. ___ ___ ★ ___ 。
+A. e
+B. f
+C. g
+D. h
+
+Câu 3. Normal MCQ?
+A. x
+B. y
+C. z
+D. w
+
+[Answers]
+1 DABC
+2 C-A-D-B
+3 B`);
+assert.equal(starAnswerKeyMixed.errors.length, 0);
+assert.equal(starAnswerKeyMixed.questions.length, 3);
+assert.equal(starAnswerKeyMixed.questions[0].questionType, "STAR_ORDER");
+assert.equal(starAnswerKeyMixed.questions[0].correctAnswer, "DABC");
+assert.equal(starAnswerKeyMixed.questions[1].questionType, "STAR_ORDER");
+assert.equal(starAnswerKeyMixed.questions[1].correctAnswer, "CADB");
+assert.equal(starAnswerKeyMixed.questions[2].questionType, "MULTIPLE_CHOICE");
+assert.equal(starAnswerKeyMixed.questions[2].correctAnswer, "B");
+
+const starJsonParsed = parseBulkQuizQuestions(
+  JSON.stringify([
+    {
+      questionType: "STAR_ORDER",
+      questionText: "JSON ___ ___ ★ ___ test",
+      options: { A: "1", B: "2", C: "3", D: "4" },
+      correctAnswer: "D A B C",
+      difficulty: "Hard",
+    },
+  ])
+);
+assert.equal(starJsonParsed.errors.length, 0);
+assert.equal(starJsonParsed.questions[0].questionType, "STAR_ORDER");
+assert.equal(starJsonParsed.questions[0].correctAnswer, "DABC");
+
+const starInvalidParsed = parseBulkQuizQuestions(`[Easy][Star Order] Bad order?
+A. 1
+B. 2
+C. 3
+D. 4
+Answer: A B C`);
+assert.equal(starInvalidParsed.questions.length, 0);
+assert.equal(starInvalidParsed.errors.length, 1);
 
 console.log("ALL DIRECTION 3 ADAPTIVE MASTERY TESTS PASSED 100%!");

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   DRAWIO_XML_MAX_LENGTH,
+  normalizeStarOrderAnswer,
   QUESTION_IMAGE_MAX_WIDTH,
   QUESTION_IMAGE_MIN_WIDTH,
   QUIZ_IMAGE_KEY_PREFIX,
@@ -99,6 +100,7 @@ export const quizQuestionTypes = [
   "MULTIPLE_CHOICE",
   "HANDWRITING",
   "TEXT_INPUT",
+  "STAR_ORDER",
 ] as const;
 
 export const quizSchema = z
@@ -196,7 +198,10 @@ export const quizQuestionSchema = z
     }),
   })
   .superRefine((data, ctx) => {
-    if (data.questionType === "MULTIPLE_CHOICE") {
+    if (
+      data.questionType === "MULTIPLE_CHOICE" ||
+      data.questionType === "STAR_ORDER"
+    ) {
       if (!data.optionA?.trim()) {
         ctx.addIssue({
           code: "custom",
@@ -225,10 +230,20 @@ export const quizQuestionSchema = z
           path: ["optionD"],
         });
       }
-      if (!quizOptionKeys.includes(data.correctAnswer as "A" | "B" | "C" | "D")) {
+      if (data.questionType === "MULTIPLE_CHOICE") {
+        if (
+          !quizOptionKeys.includes(data.correctAnswer as "A" | "B" | "C" | "D")
+        ) {
+          ctx.addIssue({
+            code: "custom",
+            message: "Correct answer must be A, B, C, or D",
+            path: ["correctAnswer"],
+          });
+        }
+      } else if (!normalizeStarOrderAnswer(data.correctAnswer)) {
         ctx.addIssue({
           code: "custom",
-          message: "Correct answer must be A, B, C, or D",
+          message: "Correct order must contain A, B, C, D once each (e.g. DABC)",
           path: ["correctAnswer"],
         });
       }

@@ -17,6 +17,8 @@ import { Progress } from "@/components/ui/progress";
 import { tryCatch } from "@/hooks/try-catch";
 import { useConfetti } from "@/hooks/use-confetti";
 import {
+  formatStarOrderSentence,
+  formatStarOrderSequence,
   isTextAnswerCorrect,
   QUIZ_OPTION_KEYS,
   QuizDifficultyLevel,
@@ -42,6 +44,7 @@ import {
   SubmitQuizAttemptResponse,
 } from "../actions";
 import { HandwritingPad } from "./HandwritingPad";
+import { StarOrderPad } from "./StarOrderPad";
 
 type ReadyQuizSession = Extract<QuizPlaySessionData, { status: "ready" }>;
 
@@ -173,6 +176,25 @@ export function QuizletLearnPlayer({
         {
           questionId: currentQuestion.id,
           textAnswer: res.recognizedText,
+          isCorrect: res.isCorrect,
+        },
+      ]);
+    },
+    [checkedNonMcq, currentQuestion, submitting]
+  );
+
+  const handleStarOrderResult = useCallback(
+    (res: { isCorrect: boolean; orderAnswer: string }) => {
+      if (checkedNonMcq !== null || !currentQuestion || submitting) return;
+      setCheckedNonMcq({
+        isCorrect: res.isCorrect,
+        textAnswer: res.orderAnswer,
+      });
+      setRecordedAnswers((prev) => [
+        ...prev,
+        {
+          questionId: currentQuestion.id,
+          textAnswer: res.orderAnswer,
           isCorrect: res.isCorrect,
         },
       ]);
@@ -438,7 +460,15 @@ export function QuizletLearnPlayer({
               );
               const isCorrect = userAns?.isCorrect ?? false;
               const qIsMcq = q.questionType === "MULTIPLE_CHOICE";
+              const qIsStarOrder = q.questionType === "STAR_ORDER";
               const correctOptKey = q.correctAnswer as QuizOptionKey;
+              const starUserSentence =
+                qIsStarOrder && userAns?.textAnswer
+                  ? formatStarOrderSentence(userAns.textAnswer, q.options)
+                  : "";
+              const starCorrectSentence = qIsStarOrder
+                ? formatStarOrderSentence(q.correctAnswer, q.options)
+                : "";
 
               return (
                 <div
@@ -483,7 +513,10 @@ export function QuizletLearnPlayer({
                   <div className="font-medium">
                     <PromptText
                       text={q.questionText}
-                      enableUnderline={!qIsMcq}
+                      enableUnderline={
+                        q.questionType === "HANDWRITING" ||
+                        q.questionType === "TEXT_INPUT"
+                      }
                     />
                   </div>
                   {q.image && <QuestionImageView image={q.image} />}
@@ -498,24 +531,38 @@ export function QuizletLearnPlayer({
                                 q.options[userAns.selectedOption]
                               }`
                             : "None"
+                          : qIsStarOrder
+                          ? userAns?.textAnswer
+                            ? `${formatStarOrderSequence(userAns.textAnswer)}${
+                                starUserSentence ? ` (${starUserSentence})` : ""
+                              }`
+                            : "None"
                           : userAns?.textAnswer || "None"}
                       </span>
                     </p>
 
                     {!isCorrect && (
-                      <>
-                        <p className="text-emerald-700 dark:text-emerald-400 font-medium">
-                          Correct:{" "}
-                          {qIsMcq
-                            ? `${correctOptKey}. ${q.options[correctOptKey]}`
-                            : q.correctAnswer}
-                        </p>
-                        {q.explanation && (
-                          <div className="rounded-md bg-background/80 border px-3 py-2.5 text-muted-foreground">
-                            <ExplanationText text={q.explanation} />
-                          </div>
-                        )}
-                      </>
+                      <p className="text-emerald-700 dark:text-emerald-400 font-medium">
+                        Correct:{" "}
+                        {qIsMcq
+                          ? `${correctOptKey}. ${q.options[correctOptKey]}`
+                          : qIsStarOrder
+                          ? `${formatStarOrderSequence(q.correctAnswer)}${
+                              starCorrectSentence
+                                ? ` (${starCorrectSentence})`
+                                : ""
+                            }`
+                          : q.correctAnswer}
+                      </p>
+                    )}
+
+                    {q.explanation && (
+                      <div className="flex items-start gap-2 rounded-md bg-background/80 border px-3 py-2.5 text-muted-foreground">
+                        <Lightbulb className="size-3.5 text-amber-500 shrink-0 mt-0.5" />
+                        <div className="flex-1 min-w-0">
+                          <ExplanationText text={q.explanation} />
+                        </div>
+                      </div>
                     )}
                   </div>
                 </div>
@@ -589,10 +636,19 @@ export function QuizletLearnPlayer({
             </Badge>
           </div>
           <div className="text-lg font-semibold leading-relaxed text-foreground">
-            <PromptText
-              text={currentQuestion.questionText}
-              enableUnderline={!isMcq}
-            />
+            {currentQuestion.questionType === "STAR_ORDER" ? (
+              <span className="text-base font-medium text-muted-foreground">
+                Arrange A, B, C, D into the blanks in the correct order
+              </span>
+            ) : (
+              <PromptText
+                text={currentQuestion.questionText}
+                enableUnderline={
+                  currentQuestion.questionType === "HANDWRITING" ||
+                  currentQuestion.questionType === "TEXT_INPUT"
+                }
+              />
+            )}
           </div>
           {/* 2026-12-24: Optional question image, sized by the author. */}
           {currentQuestion.image && (
@@ -676,6 +732,17 @@ export function QuizletLearnPlayer({
             />
           )}
 
+          {currentQuestion.questionType === "STAR_ORDER" && (
+            <StarOrderPad
+              key={currentQuestion.id}
+              questionText={currentQuestion.questionText}
+              options={currentQuestion.options}
+              targetOrder={currentQuestion.correctAnswer}
+              disabled={isAnswered || submitting}
+              onResult={handleStarOrderResult}
+            />
+          )}
+
           {currentQuestion.questionType === "TEXT_INPUT" && (
             <div className="flex items-center gap-2">
               <Input
@@ -718,31 +785,69 @@ export function QuizletLearnPlayer({
               )}
             >
               {chosenIsCorrect ? (
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-sm font-medium text-emerald-800 dark:text-emerald-300">
-                    Correct!
-                  </span>
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-sm font-medium text-emerald-800 dark:text-emerald-300">
+                      Correct!
+                    </span>
 
-                  <Button
-                    type="button"
-                    size="sm"
-                    disabled={submitting}
-                    onClick={handleNextOrFinish}
-                  >
-                    {submitting ? (
-                      <>
-                        <Loader2 className="size-4 animate-spin mr-1.5" />
-                        Saving...
-                      </>
-                    ) : isLastQuestion ? (
-                      "Finish"
-                    ) : (
-                      <>
-                        Next
-                        <ArrowRight className="size-4 ml-1" />
-                      </>
+                    {!currentQuestion.explanation && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={submitting}
+                        onClick={handleNextOrFinish}
+                      >
+                        {submitting ? (
+                          <>
+                            <Loader2 className="size-4 animate-spin mr-1.5" />
+                            Saving...
+                          </>
+                        ) : isLastQuestion ? (
+                          "Finish"
+                        ) : (
+                          <>
+                            Next
+                            <ArrowRight className="size-4 ml-1" />
+                          </>
+                        )}
+                      </Button>
                     )}
-                  </Button>
+                  </div>
+
+                  {currentQuestion.explanation && (
+                    <>
+                      <div className="flex items-start gap-2 rounded-md bg-background/85 border px-3 py-2.5 text-xs text-muted-foreground">
+                        <Lightbulb className="size-3.5 text-amber-500 shrink-0 mt-0.5" />
+                        <div className="flex-1 min-w-0">
+                          <ExplanationText text={currentQuestion.explanation} />
+                        </div>
+                      </div>
+
+                      <div className="flex justify-end">
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={submitting}
+                          onClick={handleNextOrFinish}
+                        >
+                          {submitting ? (
+                            <>
+                              <Loader2 className="size-4 animate-spin mr-1.5" />
+                              Saving...
+                            </>
+                          ) : isLastQuestion ? (
+                            "Finish"
+                          ) : (
+                            <>
+                              Next
+                              <ArrowRight className="size-4 ml-1" />
+                            </>
+                          )}
+                        </Button>
+                      </div>
+                    </>
+                  )}
                 </div>
               ) : (
                 <div className="space-y-3">
@@ -755,6 +860,20 @@ export function QuizletLearnPlayer({
                               currentQuestion.options[
                                 currentQuestion.correctAnswer as QuizOptionKey
                               ]
+                            }`
+                          : currentQuestion.questionType === "STAR_ORDER"
+                          ? `${formatStarOrderSequence(
+                              currentQuestion.correctAnswer
+                            )}${
+                              formatStarOrderSentence(
+                                currentQuestion.correctAnswer,
+                                currentQuestion.options
+                              )
+                                ? ` (${formatStarOrderSentence(
+                                    currentQuestion.correctAnswer,
+                                    currentQuestion.options
+                                  )})`
+                                : ""
                             }`
                           : currentQuestion.correctAnswer}
                       </strong>
