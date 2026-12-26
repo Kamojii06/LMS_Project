@@ -219,7 +219,7 @@ function ClozeDropSlot({
         placedChipIndex !== null
           ? "mx-0.5 my-0.5"
           : isVocab
-          ? "mx-0.5 my-0.5 min-w-[78px] min-h-[30px] rounded-md border border-dashed border-amber-500/70 bg-amber-500/10 px-2 py-0.5 text-xs font-semibold text-amber-700 dark:text-amber-300"
+          ? "mx-1 my-0.5 min-w-[78px] min-h-[30px] rounded-md border border-dashed border-amber-500/70 bg-amber-500/10 px-2 py-0.5 text-xs font-semibold text-amber-700 dark:text-amber-300"
           : "mx-1 my-0.5 min-w-[78px] min-h-[30px] rounded-md border border-dashed border-primary/70 bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary",
         isFocused &&
           !disabled &&
@@ -251,26 +251,6 @@ function ClozeDropSlot({
       )}
     </span>
   );
-
-  if (isVocab) {
-    return (
-      <span className="inline-flex items-center align-middle mx-0.5">
-        <span
-          aria-hidden="true"
-          className="text-amber-600/80 dark:text-amber-400/80 font-semibold select-none"
-        >
-          【
-        </span>
-        {slotBody}
-        <span
-          aria-hidden="true"
-          className="text-amber-600/80 dark:text-amber-400/80 font-semibold select-none"
-        >
-          】
-        </span>
-      </span>
-    );
-  }
 
   return slotBody;
 }
@@ -687,8 +667,8 @@ export function ClozeDragPad({
           <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
             {hasVocabBlanks && (
               <span className="inline-flex items-center gap-1.5">
-                <span className="rounded border border-dashed border-amber-500/70 bg-amber-500/10 px-1.5 py-0.5 font-semibold text-amber-700 dark:text-amber-300">
-                  【①】
+                <span className="rounded border border-dashed border-amber-500/70 bg-amber-500/10 px-1.5 py-0.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                  ①
                 </span>
                 Key vocabulary
               </span>
@@ -774,10 +754,7 @@ export function ClozeDragPad({
             {vocabItems.length > 0 && (
               <div className="rounded-lg border border-amber-500/35 bg-amber-500/[0.04] p-3 space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-800 dark:text-amber-300">
-                    <span className="rounded border border-dashed border-amber-500/70 bg-amber-500/15 px-1.5 py-0.5 text-[11px]">
-                      【】
-                    </span>
+                  <span className="text-xs font-semibold text-amber-800 dark:text-amber-300">
                     Vocabulary
                   </span>
                   <span className="text-[11px] text-muted-foreground tabular-nums">
@@ -806,10 +783,7 @@ export function ClozeDragPad({
             {grammarItems.length > 0 && (
               <div className="rounded-lg border border-primary/30 bg-primary/[0.04] p-3 space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary">
-                    <span className="rounded border border-dashed border-primary/70 bg-primary/15 px-1.5 py-0.5 text-[11px] font-semibold text-primary">
-                      ___
-                    </span>
+                  <span className="text-xs font-semibold text-primary">
                     Grammar
                   </span>
                   <span className="text-[11px] text-muted-foreground tabular-nums">
