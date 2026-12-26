@@ -58,6 +58,14 @@ function shuffleArray<T>(items: T[]): T[] {
   return arr;
 }
 
+function isCategoryCompatible(
+  chipCategory: "vocab" | "grammar" | "shared" | undefined,
+  blankKind: "vocab" | "grammar"
+): boolean {
+  if (!chipCategory || chipCategory === "shared") return true;
+  return chipCategory === blankKind;
+}
+
 function renderInlineFurigana(text: string) {
   return parseFuriganaParts(text).map((part, idx) =>
     part.reading ? (
@@ -78,6 +86,7 @@ function PlacedClozeChip({
   chipIndex,
   text,
   blankLabel,
+  blankKind,
   disabled,
   slotStatus,
   expectedText,
@@ -87,6 +96,7 @@ function PlacedClozeChip({
   chipIndex: number;
   text: string;
   blankLabel: string;
+  blankKind: "vocab" | "grammar";
   disabled: boolean;
   slotStatus: "neutral" | "correct" | "wrong";
   expectedText?: string;
@@ -97,6 +107,7 @@ function PlacedClozeChip({
     disabled,
     data: { source: "slot", fromSlot: slotIndex, chipIndex },
   });
+  const isVocab = blankKind === "vocab";
 
   return (
     <span
@@ -116,7 +127,9 @@ function PlacedClozeChip({
           ? "border-emerald-500 bg-emerald-500/15 text-emerald-900 dark:text-emerald-200"
           : slotStatus === "wrong"
           ? "border-rose-500 bg-rose-500/15 text-rose-900 dark:text-rose-200"
-          : "border-primary/50 bg-background text-foreground hover:border-primary"
+          : isVocab
+          ? "border-amber-500/70 bg-amber-500/10 text-amber-800 dark:text-amber-300 hover:border-amber-500"
+          : "border-primary/70 bg-primary/10 text-primary hover:border-primary"
       )}
     >
       <span
@@ -126,6 +139,8 @@ function PlacedClozeChip({
             ? "text-emerald-700 dark:text-emerald-300"
             : slotStatus === "wrong"
             ? "text-rose-700 dark:text-rose-300"
+            : isVocab
+            ? "text-amber-600 dark:text-amber-400"
             : "text-primary"
         )}
       >
@@ -141,7 +156,14 @@ function PlacedClozeChip({
             onRemove();
           }}
           aria-label={`Remove ${text}`}
-          className="ml-0.5 rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
+          className={cn(
+            "ml-0.5 rounded p-0.5 cursor-pointer",
+            slotStatus === "neutral" && isVocab
+              ? "text-amber-700/70 dark:text-amber-300/70 hover:bg-amber-500/20 hover:text-amber-900 dark:hover:text-amber-100"
+              : slotStatus === "neutral"
+              ? "text-primary/70 hover:bg-primary/20 hover:text-primary"
+              : "text-muted-foreground hover:bg-muted hover:text-foreground"
+          )}
         >
           <X className="size-3" />
         </button>
@@ -154,6 +176,7 @@ function ClozeDropSlot({
   blank,
   placedChipIndex,
   chipTextByIndex,
+  activeChipCategory,
   isFocused,
   disabled,
   slotStatus,
@@ -164,6 +187,7 @@ function ClozeDropSlot({
   blank: ClozeBlankToken;
   placedChipIndex: number | null;
   chipTextByIndex: Map<number, string>;
+  activeChipCategory?: "vocab" | "grammar" | "shared";
   isFocused: boolean;
   disabled: boolean;
   slotStatus: "neutral" | "correct" | "wrong";
@@ -171,9 +195,13 @@ function ClozeDropSlot({
   onSelectSlot: () => void;
   onRemove: () => void;
 }) {
+  const isDropBlocked =
+    activeChipCategory !== undefined &&
+    !isCategoryCompatible(activeChipCategory, blank.kind);
+
   const { setNodeRef, isOver } = useDroppable({
     id: `cloze-slot-${blank.index}`,
-    disabled,
+    disabled: disabled || isDropBlocked,
     data: { target: "slot", slotIndex: blank.index },
   });
 
@@ -192,13 +220,18 @@ function ClozeDropSlot({
           ? "mx-0.5 my-0.5"
           : isVocab
           ? "mx-0.5 my-0.5 min-w-[78px] min-h-[30px] rounded-md border border-dashed border-amber-500/70 bg-amber-500/10 px-2 py-0.5 text-xs font-semibold text-amber-700 dark:text-amber-300"
-          : "mx-1 my-0.5 min-w-[76px] min-h-[28px] border-b-2 border-dashed border-primary/55 bg-primary/5 rounded-t-sm px-2 py-0.5 text-xs font-semibold text-primary/80",
+          : "mx-1 my-0.5 min-w-[78px] min-h-[30px] rounded-md border border-dashed border-primary/70 bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary",
         isFocused &&
           !disabled &&
-          "ring-2 ring-primary/45 border-primary bg-primary/10",
+          (isVocab
+            ? "ring-2 ring-amber-500/50 border-amber-500 bg-amber-500/15"
+            : "ring-2 ring-primary/50 border-primary bg-primary/15"),
         isOver &&
           !disabled &&
-          "border-solid border-primary bg-primary/15 ring-2 ring-primary/40 scale-[1.03]"
+          !isDropBlocked &&
+          (isVocab
+            ? "border-solid border-amber-500 bg-amber-500/20 ring-2 ring-amber-500/45 scale-[1.03]"
+            : "border-solid border-primary bg-primary/20 ring-2 ring-primary/45 scale-[1.03]")
       )}
     >
       {placedChipIndex !== null ? (
@@ -207,6 +240,7 @@ function ClozeDropSlot({
           chipIndex={placedChipIndex}
           text={placedText}
           blankLabel={blank.label}
+          blankKind={blank.kind}
           disabled={disabled}
           slotStatus={slotStatus}
           expectedText={expectedText}
@@ -272,7 +306,11 @@ function ClozeBankChip({
         !disabled && "cursor-grab active:cursor-grabbing touch-none",
         isDragging && "opacity-35 scale-[0.97]",
         isPlaced
-          ? "border-dashed border-border bg-muted/35 text-muted-foreground opacity-60 hover:opacity-85"
+          ? item.category === "vocab"
+            ? "border-dashed border-amber-500/30 bg-amber-500/[0.04] text-amber-700/60 dark:text-amber-300/60 opacity-70 hover:opacity-90"
+            : item.category === "grammar"
+            ? "border-dashed border-primary/30 bg-primary/[0.04] text-primary/60 opacity-70 hover:opacity-90"
+            : "border-dashed border-border bg-muted/35 text-muted-foreground opacity-60 hover:opacity-85"
           : item.category === "vocab"
           ? "border-amber-500/35 bg-background hover:border-amber-500 hover:bg-amber-500/10 text-foreground shadow-xs"
           : item.category === "grammar"
@@ -509,12 +547,28 @@ export function ClozeDragPad({
       return;
     }
 
+    const draggedCategory = chipCategoryByIndex.get(chipIndex);
+    const targetKind = parsed.blanks[toSlot]?.kind;
+    if (!targetKind || !isCategoryCompatible(draggedCategory, targetKind)) {
+      return;
+    }
+
     setSlots((prev) => {
       const next = [...prev];
       const existingAtTarget = next[toSlot];
 
       if (source === "slot" && typeof fromSlot === "number") {
         if (fromSlot === toSlot) return prev;
+        if (existingAtTarget !== null) {
+          const displacedCategory = chipCategoryByIndex.get(existingAtTarget);
+          const sourceKind = parsed.blanks[fromSlot]?.kind;
+          if (
+            !sourceKind ||
+            !isCategoryCompatible(displacedCategory, sourceKind)
+          ) {
+            return prev;
+          }
+        }
         next[toSlot] = chipIndex;
         next[fromSlot] = existingAtTarget;
         return next;
@@ -523,6 +577,16 @@ export function ClozeDragPad({
       const oldSlot = next.indexOf(chipIndex);
       if (oldSlot !== -1) {
         if (oldSlot === toSlot) return prev;
+        if (existingAtTarget !== null) {
+          const displacedCategory = chipCategoryByIndex.get(existingAtTarget);
+          const sourceKind = parsed.blanks[oldSlot]?.kind;
+          if (
+            !sourceKind ||
+            !isCategoryCompatible(displacedCategory, sourceKind)
+          ) {
+            return prev;
+          }
+        }
         next[toSlot] = chipIndex;
         next[oldSlot] = existingAtTarget;
         return next;
@@ -543,23 +607,25 @@ export function ClozeDragPad({
         next[existingIdx] = null;
         return next;
       }
+      const category = chipCategoryByIndex.get(chipIndex);
       if (
         selectedSlotIndex !== null &&
         selectedSlotIndex >= 0 &&
         selectedSlotIndex < totalBlanks
       ) {
-        const next = [...prev];
-        next[selectedSlotIndex] = chipIndex;
-        return next;
+        const selectedKind = parsed.blanks[selectedSlotIndex]?.kind;
+        if (selectedKind && isCategoryCompatible(category, selectedKind)) {
+          const next = [...prev];
+          next[selectedSlotIndex] = chipIndex;
+          return next;
+        }
       }
-      const category = chipCategoryByIndex.get(chipIndex);
       let targetIdx = -1;
       if (category === "vocab" || category === "grammar") {
         targetIdx = prev.findIndex(
           (val, idx) => val === null && parsed.blanks[idx]?.kind === category
         );
-      }
-      if (targetIdx === -1) {
+      } else {
         targetIdx = prev.indexOf(null);
       }
       if (targetIdx === -1) return prev;
@@ -596,6 +662,10 @@ export function ClozeDragPad({
 
   const activeChipText =
     activeChipIndex !== null ? chipTextByIndex.get(activeChipIndex) ?? "" : "";
+  const activeChipCategory =
+    activeChipIndex !== null
+      ? chipCategoryByIndex.get(activeChipIndex)
+      : undefined;
 
   return (
     <DndContext
@@ -625,7 +695,7 @@ export function ClozeDragPad({
             )}
             {hasGrammarBlanks && (
               <span className="inline-flex items-center gap-1.5">
-                <span className="border-b-2 border-dashed border-primary/55 bg-primary/5 px-1.5 py-0.5 font-semibold text-primary/80">
+                <span className="rounded border border-dashed border-primary/70 bg-primary/15 px-1.5 py-0.5 text-[11px] font-semibold text-primary">
                   ②
                 </span>
                 Grammar / expression
@@ -644,6 +714,7 @@ export function ClozeDragPad({
                     blank={parsed.blanks[idx]}
                     placedChipIndex={slots[idx]}
                     chipTextByIndex={chipTextByIndex}
+                    activeChipCategory={activeChipCategory}
                     isFocused={selectedSlotIndex === idx}
                     disabled={disabled}
                     slotStatus={
@@ -736,7 +807,7 @@ export function ClozeDragPad({
               <div className="rounded-lg border border-primary/30 bg-primary/[0.04] p-3 space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary">
-                    <span className="border-b-2 border-dashed border-primary/65 bg-primary/10 px-1.5 py-0.5 text-[11px]">
+                    <span className="rounded border border-dashed border-primary/70 bg-primary/15 px-1.5 py-0.5 text-[11px] font-semibold text-primary">
                       ___
                     </span>
                     Grammar
@@ -807,7 +878,14 @@ export function ClozeDragPad({
 
       <DragOverlay dropAnimation={null}>
         {activeChipIndex !== null ? (
-          <div className="inline-flex items-center rounded-md border border-primary bg-background px-2.5 py-1 text-sm font-medium shadow-lg">
+          <div
+            className={cn(
+              "inline-flex items-center rounded-md border px-2.5 py-1 text-sm font-medium shadow-lg",
+              activeChipCategory === "vocab"
+                ? "border-amber-500 bg-background text-amber-800 dark:text-amber-300"
+                : "border-primary bg-background text-primary"
+            )}
+          >
             {renderInlineFurigana(activeChipText)}
           </div>
         ) : null}
