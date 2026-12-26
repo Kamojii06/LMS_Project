@@ -6,6 +6,7 @@ import { env } from "@/lib/env";
 import { prisma } from "@/lib/db";
 import { auth } from "@/lib/auth";
 import { QUIZ_IMAGE_KEY_PREFIX } from "@/lib/adaptive-quiz";
+import { DEMO_READ_ONLY_MESSAGE, isDemoUser } from "@/lib/demo-account";
 import { LESSON_FILE_KEY_PREFIX } from "@/lib/lesson-attachments";
 
 function buildAttachmentContentDisposition(originalName: string): string {
@@ -118,6 +119,13 @@ export async function GET(req: NextRequest) {
         return NextResponse.json(
           { error: "Authentication required" },
           { status: 401 }
+        );
+      }
+
+      if (isDemoUser(session.user)) {
+        return NextResponse.json(
+          { error: DEMO_READ_ONLY_MESSAGE },
+          { status: 403 }
         );
       }
 

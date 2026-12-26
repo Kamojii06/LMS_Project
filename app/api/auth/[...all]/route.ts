@@ -1,4 +1,5 @@
 import { auth } from "@/lib/auth";
+import { DEMO_READ_ONLY_MESSAGE, isDemoUser } from "@/lib/demo-account";
 import ip from "@arcjet/ip";
 import arcjet from "@/lib/arcjet";
 import {
@@ -84,11 +85,44 @@ async function protect(req: NextRequest): Promise<ArcjetDecision> {
     .protect(req, { fingerprint: userId });
 }
 
+const ALLOWED_DEMO_AUTH_POST_PREFIXES = [
+  "/api/auth/sign-out",
+  "/api/auth/sign-in",
+  "/api/auth/sign-up",
+  "/api/auth/email-otp",
+  "/api/auth/callback",
+];
+
 const authHandlers = toNextJsHandler(auth.handler);
 
-export const { GET } = authHandlers;
+export const GET = async (req: NextRequest) => {
+  if (req.nextUrl.pathname.startsWith("/api/auth/admin")) {
+    const session = await auth.api.getSession({ headers: req.headers });
+    if (isDemoUser(session?.user)) {
+      return Response.json(
+        { error: DEMO_READ_ONLY_MESSAGE },
+        { status: 403 }
+      );
+    }
+  }
+  return authHandlers.GET(req);
+};
 
 export const POST = async (req: NextRequest) => {
+  const pathname = req.nextUrl.pathname;
+  const isAllowedSwitchRoute = ALLOWED_DEMO_AUTH_POST_PREFIXES.some((prefix) =>
+    pathname.startsWith(prefix)
+  );
+  if (!isAllowedSwitchRoute) {
+    const session = await auth.api.getSession({ headers: req.headers });
+    if (isDemoUser(session?.user)) {
+      return Response.json(
+        { error: DEMO_READ_ONLY_MESSAGE },
+        { status: 403 }
+      );
+    }
+  }
+
   const decision = await protect(req);
 
   if (decision.isDenied()) {

@@ -2,6 +2,7 @@
 
 import { requireUser } from "@/app/data/user/require-user";
 import { prisma } from "@/lib/db";
+import { DEMO_READ_ONLY_ERROR, isDemoUser } from "@/lib/demo-account";
 import { ApiResponse } from "@/lib/types";
 import { revalidatePath } from "next/cache";
 
@@ -9,6 +10,9 @@ export async function updateProfileAction(input: {
   name: string;
 }): Promise<ApiResponse> {
   const user = await requireUser();
+  if (isDemoUser(user)) {
+    return DEMO_READ_ONLY_ERROR;
+  }
 
   try {
     const cleanName = input.name.trim();
@@ -36,6 +40,9 @@ export async function leaveCourseAction(input: {
   courseId: string;
 }): Promise<ApiResponse> {
   const user = await requireUser();
+  if (isDemoUser(user)) {
+    return DEMO_READ_ONLY_ERROR;
+  }
 
   try {
     const enrollment = await prisma.enrollment.findUnique({

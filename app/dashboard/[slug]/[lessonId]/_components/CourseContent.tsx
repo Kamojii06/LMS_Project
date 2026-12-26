@@ -34,6 +34,7 @@ import { markLessonComplete } from "../actions";
 interface iAppProps {
   data: LessonContentType;
   canComplete?: boolean;
+  isDemo?: boolean;
 }
 
 function VideoPlayer({
@@ -77,7 +78,11 @@ function renderLessonFileIcon(att: LessonAttachment) {
   return <File className="size-4 text-muted-foreground shrink-0" />;
 }
 
-export function CourseContent({ data, canComplete = true }: iAppProps) {
+export function CourseContent({
+  data,
+  canComplete = true,
+  isDemo = false,
+}: iAppProps) {
   const [pending, startTransition] = useTransition();
   const [openPreviewIds, setOpenPreviewIds] = useState<Record<string, boolean>>(
     {}
@@ -116,19 +121,37 @@ export function CourseContent({ data, canComplete = true }: iAppProps) {
 
   return (
     <div className="flex flex-col bg-background">
-      {hasVideo && (
-        <VideoPlayer
-          thumbnailKey={data.thumbnailKey ?? ""}
-          videoKey={data.videoKey!}
-        />
-      )}
+      {hasVideo &&
+        (isDemo ? (
+          <div className="aspect-video bg-muted/40 rounded-xl border border-dashed mb-4 flex flex-col items-center justify-center gap-2 p-6 text-center">
+            <div className="flex size-10 items-center justify-center rounded-full bg-amber-500/15">
+              <Lock className="size-5 text-amber-600 dark:text-amber-400" />
+            </div>
+            <p className="text-sm font-medium text-foreground">
+              Video playback is disabled in Demo Mode
+            </p>
+            <p className="text-xs text-muted-foreground">
+              Sign in with a personal account to watch lesson videos.
+            </p>
+          </div>
+        ) : (
+          <VideoPlayer
+            thumbnailKey={data.thumbnailKey ?? ""}
+            videoKey={data.videoKey!}
+          />
+        ))}
 
       <div className="pb-4 border-b flex items-center justify-between gap-4">
         <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-foreground">
           {data.title}
         </h1>
 
-        {isCompleted ? (
+        {isDemo ? (
+          <Button type="button" variant="secondary" disabled className="shrink-0">
+            <Lock className="size-3.5 mr-2" />
+            View-only
+          </Button>
+        ) : isCompleted ? (
           <Button
             type="button"
             variant="outline"
@@ -156,11 +179,27 @@ export function CourseContent({ data, canComplete = true }: iAppProps) {
         )}
       </div>
 
-      {data.description && (
-        <div className="pt-4">
-          <RenderDescription json={data.description} />
-        </div>
-      )}
+      {data.description &&
+        (isDemo ? (
+          <div className="pt-4">
+            <div className="rounded-lg border border-dashed border-amber-500/40 bg-amber-500/5 p-5 flex items-start gap-3">
+              <Lock className="size-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <p className="text-sm font-medium text-foreground">
+                  Lesson content is locked in Demo Mode
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Demo accounts are strictly view-only. Sign in with a personal
+                  account to study this lesson.
+                </p>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="pt-4">
+            <RenderDescription json={data.description} />
+          </div>
+        ))}
 
       {attachments.length > 0 && (
         <div className="pt-6 space-y-3">
@@ -198,55 +237,64 @@ export function CourseContent({ data, canComplete = true }: iAppProps) {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                      {canTogglePreview && (
+                      {isDemo ? (
+                        <Button type="button" size="sm" variant="secondary" disabled>
+                          <Lock className="size-3.5 mr-1.5" />
+                          View-only
+                        </Button>
+                      ) : (
                         <>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            onClick={() => togglePreview(file.id)}
-                          >
-                            {isPreviewOpen ? (
-                              <>
-                                <EyeOff className="size-3.5 mr-1.5" />
-                                Hide
-                              </>
-                            ) : (
-                              <>
-                                <Eye className="size-3.5 mr-1.5" />
-                                Preview
-                              </>
-                            )}
-                          </Button>
+                          {canTogglePreview && (
+                            <>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() => togglePreview(file.id)}
+                              >
+                                {isPreviewOpen ? (
+                                  <>
+                                    <EyeOff className="size-3.5 mr-1.5" />
+                                    Hide
+                                  </>
+                                ) : (
+                                  <>
+                                    <Eye className="size-3.5 mr-1.5" />
+                                    Preview
+                                  </>
+                                )}
+                              </Button>
+                              <a
+                                href={viewUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className={buttonVariants({
+                                  variant: "outline",
+                                  size: "sm",
+                                })}
+                              >
+                                <ExternalLink className="size-3.5 mr-1.5" />
+                                Open
+                              </a>
+                            </>
+                          )}
+
                           <a
-                            href={viewUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
+                            href={downloadUrl}
                             className={buttonVariants({
-                              variant: "outline",
+                              variant: canTogglePreview ? "secondary" : "outline",
                               size: "sm",
                             })}
                           >
-                            <ExternalLink className="size-3.5 mr-1.5" />
-                            Open
+                            <Download className="size-3.5 mr-1.5" />
+                            Download
                           </a>
                         </>
                       )}
-
-                      <a
-                        href={downloadUrl}
-                        className={buttonVariants({
-                          variant: canTogglePreview ? "secondary" : "outline",
-                          size: "sm",
-                        })}
-                      >
-                        <Download className="size-3.5 mr-1.5" />
-                        Download
-                      </a>
                     </div>
                   </div>
 
-                  {kind === "audio" && (
+                  {!isDemo && kind === "audio" && (
                     <audio
                       controls
                       preload="metadata"
@@ -255,7 +303,7 @@ export function CourseContent({ data, canComplete = true }: iAppProps) {
                     />
                   )}
 
-                  {isPreviewOpen && kind === "pdf" && (
+                  {!isDemo && isPreviewOpen && kind === "pdf" && (
                     <iframe
                       src={viewUrl}
                       title={file.name}
@@ -263,7 +311,7 @@ export function CourseContent({ data, canComplete = true }: iAppProps) {
                     />
                   )}
 
-                  {isPreviewOpen && kind === "image" && (
+                  {!isDemo && isPreviewOpen && kind === "image" && (
                     <div className="overflow-hidden rounded-md border bg-muted/20 p-2 flex justify-center">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img

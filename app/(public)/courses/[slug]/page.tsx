@@ -19,6 +19,8 @@ import {
 } from "@/components/ui/collapsible";
 import { Card, CardContent } from "@/components/ui/card";
 import { checkIfCourseBought } from "@/app/data/user/user-is-enrolled";
+import { getServerSession } from "@/app/data/user/get-session";
+import { isDemoUser } from "@/lib/demo-account";
 import { EnrollmentButton } from "./_components/EnrollmentButton";
 import Link from "next/link";
 import { buttonVariants } from "@/components/ui/button";
@@ -28,7 +30,11 @@ type Params = Promise<{ slug: string }>;
 export default async function SlugPage({ params }: { params: Params }) {
   const { slug } = await params;
   const course = await getIndividualCourse(slug);
-  const isEnrolled = await checkIfCourseBought(course.id);
+  const [isEnrolled, session] = await Promise.all([
+    checkIfCourseBought(course.id),
+    getServerSession(),
+  ]);
+  const isDemo = isDemoUser(session?.user);
 
   const totalChapters = course.chapter.length;
   const totalLessons = course.chapter.reduce(
@@ -286,6 +292,7 @@ export default async function SlugPage({ params }: { params: Params }) {
                 <EnrollmentButton
                   courseId={course.id}
                   isFree={course.price === 0}
+                  isDemo={isDemo}
                 />
               )}
 

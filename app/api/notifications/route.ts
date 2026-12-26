@@ -1,5 +1,6 @@
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { DEMO_READ_ONLY_MESSAGE, isDemoUser } from "@/lib/demo-account";
 import { NextRequest, NextResponse } from "next/server";
 
 export async function GET(req: NextRequest) {
@@ -50,6 +51,13 @@ export async function PATCH(req: NextRequest) {
 
   if (!session?.user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  if (isDemoUser(session.user)) {
+    return NextResponse.json(
+      { error: DEMO_READ_ONLY_MESSAGE },
+      { status: 403 }
+    );
   }
 
   try {

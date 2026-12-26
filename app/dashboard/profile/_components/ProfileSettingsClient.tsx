@@ -28,6 +28,7 @@ interface ProfileSettingsClientProps {
     email: string;
     role: string;
   };
+  isDemo?: boolean;
   stats: {
     activeCourses: number;
     completedLessons: number;
@@ -44,6 +45,7 @@ interface ProfileSettingsClientProps {
 
 export function ProfileSettingsClient({
   user,
+  isDemo = false,
   stats,
   enrolledCourses,
 }: ProfileSettingsClientProps) {
@@ -148,6 +150,7 @@ export function ProfileSettingsClient({
               <Input
                 id="profile-name"
                 value={name}
+                disabled={isDemo}
                 onChange={(e) => setName(e.target.value)}
                 required
                 minLength={2}
@@ -156,7 +159,10 @@ export function ProfileSettingsClient({
             </div>
 
             <div className="flex justify-end">
-              <Button type="submit" disabled={pending || !name.trim()}>
+              <Button
+                type="submit"
+                disabled={isDemo || pending || !name.trim()}
+              >
                 {pending ? (
                   <Loader2 className="size-4 animate-spin mr-1.5" />
                 ) : (
@@ -216,7 +222,7 @@ export function ProfileSettingsClient({
                             type="button"
                             size="sm"
                             variant="destructive"
-                            disabled={pending}
+                            disabled={isDemo || pending}
                           />
                         }
                       >

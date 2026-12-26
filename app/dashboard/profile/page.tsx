@@ -1,5 +1,6 @@
 import { requireUser } from "@/app/data/user/require-user";
 import { prisma } from "@/lib/db";
+import { isDemoUser } from "@/lib/demo-account";
 import { ProfileSettingsClient } from "./_components/ProfileSettingsClient";
 
 export default async function DashboardProfilePage() {
@@ -36,6 +37,7 @@ export default async function DashboardProfilePage() {
         email: user.email,
         role: user.role || "user",
       }}
+      isDemo={isDemoUser(user)}
       stats={{
         activeCourses: enrollments.length,
         completedLessons,

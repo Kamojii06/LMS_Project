@@ -20,6 +20,7 @@ import {
 } from "@/lib/adaptive-quiz";
 import { createNotification } from "@/lib/audit-and-notifications";
 import { prisma } from "@/lib/db";
+import { DEMO_READ_ONLY_ERROR, isDemoUser } from "@/lib/demo-account";
 import { Prisma } from "@/lib/generated/prisma";
 import {
   submitQuizAttemptSchema,
@@ -58,6 +59,9 @@ export async function submitQuizAttemptAction(
   values: SubmitQuizAttemptSchemaType
 ): Promise<SubmitQuizAttemptResponse> {
   const user = await requireUser();
+  if (isDemoUser(user)) {
+    return DEMO_READ_ONLY_ERROR;
+  }
 
   try {
     const parsed = submitQuizAttemptSchema.safeParse(values);

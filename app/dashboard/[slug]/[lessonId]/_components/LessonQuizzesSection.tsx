@@ -16,11 +16,13 @@ import Link from "next/link";
 interface LessonQuizzesSectionProps {
   courseSlug: string;
   quizzes: StudentQuizSummary[];
+  isDemo?: boolean;
 }
 
 export function LessonQuizzesSection({
   courseSlug,
   quizzes,
+  isDemo = false,
 }: LessonQuizzesSectionProps) {
   if (quizzes.length === 0) {
     return null;
@@ -95,7 +97,12 @@ export function LessonQuizzesSection({
                         </CollapsibleTrigger>
                       )}
 
-                      {isReady ? (
+                      {isDemo ? (
+                        <Button size="sm" variant="secondary" disabled>
+                          <Lock className="size-3.5 mr-1" />
+                          View-only
+                        </Button>
+                      ) : isReady ? (
                         <Link
                           href={`/dashboard/${courseSlug}/quiz/${quiz.id}`}
                           className={buttonVariants({

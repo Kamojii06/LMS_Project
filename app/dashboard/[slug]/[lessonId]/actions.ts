@@ -2,6 +2,7 @@
 
 import { requireUser } from "@/app/data/user/require-user";
 import { prisma } from "@/lib/db";
+import { DEMO_READ_ONLY_ERROR, isDemoUser } from "@/lib/demo-account";
 import { ApiResponse } from "@/lib/types";
 import { revalidatePath } from "next/cache";
 
@@ -10,6 +11,9 @@ export async function markLessonComplete(
   slug: string
 ): Promise<ApiResponse> {
   const session = await requireUser();
+  if (isDemoUser(session)) {
+    return DEMO_READ_ONLY_ERROR;
+  }
 
   try {
     const lesson = await prisma.lesson.findUnique({

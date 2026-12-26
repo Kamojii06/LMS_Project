@@ -3,6 +3,7 @@
 import { requireUser } from "@/app/data/user/require-user";
 import arcjet, { fixedWindow } from "@/lib/arcjet";
 import { prisma } from "@/lib/db";
+import { DEMO_READ_ONLY_ERROR, isDemoUser } from "@/lib/demo-account";
 import { env } from "@/lib/env";
 import { stripe } from "@/lib/stripe";
 import { ApiResponse } from "@/lib/types";
@@ -23,6 +24,9 @@ export async function enrollInCourseAction(
   courseId: string
 ): Promise<ApiResponse | never> {
   const user = await requireUser();
+  if (isDemoUser(user)) {
+    return DEMO_READ_ONLY_ERROR;
+  }
 
   let checkoutUrl: string | null = null;
   try {

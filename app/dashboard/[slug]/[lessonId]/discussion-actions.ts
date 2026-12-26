@@ -6,6 +6,7 @@ import {
   recordAdminAuditLog,
 } from "@/lib/audit-and-notifications";
 import { prisma } from "@/lib/db";
+import { DEMO_READ_ONLY_ERROR, isDemoUser } from "@/lib/demo-account";
 import { ApiResponse } from "@/lib/types";
 import { revalidatePath } from "next/cache";
 
@@ -16,6 +17,9 @@ export async function createLessonCommentAction(input: {
   parentId?: string;
 }): Promise<ApiResponse> {
   const user = await requireUser();
+  if (isDemoUser(user)) {
+    return DEMO_READ_ONLY_ERROR;
+  }
 
   try {
     const cleanContent = input.content.trim();
@@ -127,6 +131,9 @@ export async function deleteLessonCommentAction(input: {
   lessonId: string;
 }): Promise<ApiResponse> {
   const user = await requireUser();
+  if (isDemoUser(user)) {
+    return DEMO_READ_ONLY_ERROR;
+  }
 
   try {
     const comment = await prisma.lessonComment.findUnique({
@@ -171,6 +178,9 @@ export async function reportLessonCommentAction(input: {
   details?: string;
 }): Promise<ApiResponse> {
   const user = await requireUser();
+  if (isDemoUser(user)) {
+    return DEMO_READ_ONLY_ERROR;
+  }
 
   try {
     const reason = input.reason.trim();

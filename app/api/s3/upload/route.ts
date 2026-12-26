@@ -8,6 +8,7 @@ import { S3 } from "@/lib/S3Client";
 import arcjet, { fixedWindow } from "@/lib/arcjet";
 import { auth } from "@/lib/auth";
 import { QUIZ_IMAGE_KEY_PREFIX } from "@/lib/adaptive-quiz";
+import { DEMO_READ_ONLY_MESSAGE, isDemoUser } from "@/lib/demo-account";
 import {
   isAllowedLessonFile,
   LESSON_FILE_KEY_PREFIX,
@@ -105,6 +106,13 @@ export async function POST(request: Request) {
 
   if (session.user.role !== "admin") {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
+  if (isDemoUser(session.user)) {
+    return NextResponse.json(
+      { error: DEMO_READ_ONLY_MESSAGE },
+      { status: 403 }
+    );
   }
 
   try {

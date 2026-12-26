@@ -1,3 +1,4 @@
+import { DEMO_READ_ONLY_MESSAGE, isDemoUser } from "@/lib/demo-account";
 import { auth } from "@/lib/auth";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -81,6 +82,13 @@ export async function POST(req: Request) {
 
   if (!session?.user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  if (isDemoUser(session.user)) {
+    return NextResponse.json(
+      { error: DEMO_READ_ONLY_MESSAGE },
+      { status: 403 }
+    );
   }
 
   try {

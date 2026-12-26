@@ -1,5 +1,6 @@
 import arcjet, { fixedWindow } from "@/lib/arcjet";
 import { auth } from "@/lib/auth";
+import { DEMO_READ_ONLY_MESSAGE, isDemoUser } from "@/lib/demo-account";
 import { env } from "@/lib/env";
 import { S3 } from "@/lib/S3Client";
 import { DeleteObjectCommand } from "@aws-sdk/client-s3";
@@ -24,6 +25,13 @@ export async function DELETE(request: Request) {
 
   if (session.user.role !== "admin") {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
+  if (isDemoUser(session.user)) {
+    return NextResponse.json(
+      { error: DEMO_READ_ONLY_MESSAGE },
+      { status: 403 }
+    );
   }
 
   try {

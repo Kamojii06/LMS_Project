@@ -1,6 +1,8 @@
 import { getQuizPlaySessionData } from "@/app/data/quiz/get-student-quiz-data";
+import { requireUser } from "@/app/data/user/require-user";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { isDemoUser } from "@/lib/demo-account";
 import { ArrowLeft, HelpCircle, Lock } from "lucide-react";
 import Link from "next/link";
 import { QuizletLearnPlayer } from "./_components/QuizletLearnPlayer";
@@ -21,10 +23,45 @@ export default async function StudentQuizPlayPage({
   params: Params;
   searchParams: SearchParams;
 }) {
-  const [{ slug, quizId }, { retry }] = await Promise.all([
+  const [{ slug, quizId }, { retry }, user] = await Promise.all([
     params,
     searchParams,
+    requireUser(),
   ]);
+
+  if (isDemoUser(user)) {
+    return (
+      <div className="max-w-md mx-auto py-12">
+        <Card className="text-center">
+          <CardHeader>
+            <div className="mx-auto flex size-10 items-center justify-center rounded-full bg-amber-500/15 mb-1">
+              <Lock className="size-5 text-amber-600 dark:text-amber-400" />
+            </div>
+            <CardTitle className="text-base">Demo Mode — View Only</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <p className="text-sm text-muted-foreground">
+              Demo accounts cannot take quizzes. Sign in with a personal account
+              to practice.
+            </p>
+            <div className="flex flex-wrap justify-center gap-2">
+              <Link
+                href={`/dashboard/${slug}`}
+                className={buttonVariants({ variant: "outline", size: "sm" })}
+              >
+                <ArrowLeft className="size-4 mr-1.5" />
+                Back
+              </Link>
+              <Link href="/login" className={buttonVariants({ size: "sm" })}>
+                Sign in
+              </Link>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
   const sessionData = await getQuizPlaySessionData(slug, quizId);
   const backHref = sessionData.quiz.fallbackLessonId
     ? `/dashboard/${slug}/${sessionData.quiz.fallbackLessonId}`

@@ -1,17 +1,18 @@
 // app/api/demo-login/route.ts
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
-import { prisma } from "@/lib/db"; // Đổi lại đúng đường dẫn import prisma của dự án bạn
+import { prisma } from "@/lib/db";
+import { DEMO_ADMIN_EMAIL, DEMO_LEARNER_EMAIL } from "@/lib/demo-account";
 
 const DEMO_ACCOUNTS = {
   user: {
-    email: "learner.demo@lms-project.id.vn",
+    email: DEMO_LEARNER_EMAIL,
     password: "DemoLearner@2026!",
     name: "Demo Learner",
     role: "user",
   },
   admin: {
-    email: "admin.demo@lms-project.id.vn",
+    email: DEMO_ADMIN_EMAIL,
     password: "DemoAdmin@2026!",
     name: "Demo Admin",
     role: "admin",

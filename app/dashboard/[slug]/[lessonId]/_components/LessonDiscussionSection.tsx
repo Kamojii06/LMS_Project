@@ -35,6 +35,7 @@ interface LessonDiscussionSectionProps {
   lessonId: string;
   currentUserId: string;
   isAdmin: boolean;
+  isDemo?: boolean;
   comments: LessonCommentItem[];
 }
 
@@ -57,6 +58,7 @@ export function LessonDiscussionSection({
   lessonId,
   currentUserId,
   isAdmin,
+  isDemo = false,
   comments,
 }: LessonDiscussionSectionProps) {
   const [pending, startTransition] = useTransition();
@@ -226,51 +228,53 @@ export function LessonDiscussionSection({
               </span>
             </div>
 
-            <div className="flex items-center gap-1 shrink-0">
-              <Button
-                type="button"
-                size="xs"
-                variant="ghost"
-                onClick={() => {
-                  setReplyTargetId((prev) =>
-                    prev === reply.id ? null : reply.id
-                  );
-                  setReplyContent("");
-                }}
-              >
-                <Reply className="size-3 mr-1" />
-                Reply
-              </Button>
-
-              {canReportReply && (
+            {!isDemo && (
+              <div className="flex items-center gap-1 shrink-0">
                 <Button
                   type="button"
-                  size="icon-xs"
+                  size="xs"
                   variant="ghost"
-                  title="Report"
                   onClick={() => {
-                    setReportTargetId(reply.id);
-                    setReportReason(REPORT_REASONS[0]);
-                    setReportDetails("");
+                    setReplyTargetId((prev) =>
+                      prev === reply.id ? null : reply.id
+                    );
+                    setReplyContent("");
                   }}
                 >
-                  <Flag className="size-3 text-muted-foreground" />
+                  <Reply className="size-3 mr-1" />
+                  Reply
                 </Button>
-              )}
-              {canDelReply && (
-                <Button
-                  type="button"
-                  size="icon-xs"
-                  variant="ghost"
-                  disabled={pending}
-                  title="Delete"
-                  onClick={() => handleDelete(reply.id)}
-                  className="text-destructive hover:text-destructive"
-                >
-                  <Trash2 className="size-3" />
-                </Button>
-              )}
-            </div>
+
+                {canReportReply && (
+                  <Button
+                    type="button"
+                    size="icon-xs"
+                    variant="ghost"
+                    title="Report"
+                    onClick={() => {
+                      setReportTargetId(reply.id);
+                      setReportReason(REPORT_REASONS[0]);
+                      setReportDetails("");
+                    }}
+                  >
+                    <Flag className="size-3 text-muted-foreground" />
+                  </Button>
+                )}
+                {canDelReply && (
+                  <Button
+                    type="button"
+                    size="icon-xs"
+                    variant="ghost"
+                    disabled={pending}
+                    title="Delete"
+                    onClick={() => handleDelete(reply.id)}
+                    className="text-destructive hover:text-destructive"
+                  >
+                    <Trash2 className="size-3" />
+                  </Button>
+                )}
+              </div>
+            )}
           </div>
 
           <p className="text-sm whitespace-pre-wrap leading-relaxed">
@@ -304,30 +308,36 @@ export function LessonDiscussionSection({
         </h2>
       </div>
 
-      <div className="space-y-2">
-        <Textarea
-          value={newContent}
-          disabled={pending}
-          onChange={(e) => setNewContent(e.target.value)}
-          placeholder="Ask a question or share a comment..."
-          className="min-h-[80px]"
-        />
-        <div className="flex justify-end">
-          <Button
-            type="button"
-            size="sm"
-            disabled={pending || !newContent.trim()}
-            onClick={handlePostTopLevel}
-          >
-            {pending ? (
-              <Loader2 className="size-3.5 animate-spin mr-1.5" />
-            ) : (
-              <Send className="size-3.5 mr-1.5" />
-            )}
-            Post
-          </Button>
+      {isDemo ? (
+        <div className="rounded-md border border-dashed bg-muted/20 px-3 py-2.5 text-xs text-muted-foreground">
+          Comments &amp; replies are disabled in Demo Mode.
         </div>
-      </div>
+      ) : (
+        <div className="space-y-2">
+          <Textarea
+            value={newContent}
+            disabled={pending}
+            onChange={(e) => setNewContent(e.target.value)}
+            placeholder="Ask a question or share a comment..."
+            className="min-h-[80px]"
+          />
+          <div className="flex justify-end">
+            <Button
+              type="button"
+              size="sm"
+              disabled={pending || !newContent.trim()}
+              onClick={handlePostTopLevel}
+            >
+              {pending ? (
+                <Loader2 className="size-3.5 animate-spin mr-1.5" />
+              ) : (
+                <Send className="size-3.5 mr-1.5" />
+              )}
+              Post
+            </Button>
+          </div>
+        </div>
+      )}
 
       {comments.length === 0 ? (
         <p className="text-xs text-muted-foreground py-3">No comments yet</p>
@@ -367,52 +377,54 @@ export function LessonDiscussionSection({
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-1 shrink-0">
-                      <Button
-                        type="button"
-                        size="xs"
-                        variant="ghost"
-                        onClick={() => {
-                          setReplyTargetId((prev) =>
-                            prev === comment.id ? null : comment.id
-                          );
-                          setReplyContent("");
-                        }}
-                      >
-                        <Reply className="size-3 mr-1" />
-                        Reply
-                      </Button>
-
-                      {canReport && (
+                    {!isDemo && (
+                      <div className="flex items-center gap-1 shrink-0">
                         <Button
                           type="button"
-                          size="icon-xs"
+                          size="xs"
                           variant="ghost"
-                          title="Report"
                           onClick={() => {
-                            setReportTargetId(comment.id);
-                            setReportReason(REPORT_REASONS[0]);
-                            setReportDetails("");
+                            setReplyTargetId((prev) =>
+                              prev === comment.id ? null : comment.id
+                            );
+                            setReplyContent("");
                           }}
                         >
-                          <Flag className="size-3 text-muted-foreground" />
+                          <Reply className="size-3 mr-1" />
+                          Reply
                         </Button>
-                      )}
 
-                      {canDelete && (
-                        <Button
-                          type="button"
-                          size="icon-xs"
-                          variant="ghost"
-                          disabled={pending}
-                          title="Delete"
-                          onClick={() => handleDelete(comment.id)}
-                          className="text-destructive hover:text-destructive"
-                        >
-                          <Trash2 className="size-3" />
-                        </Button>
-                      )}
-                    </div>
+                        {canReport && (
+                          <Button
+                            type="button"
+                            size="icon-xs"
+                            variant="ghost"
+                            title="Report"
+                            onClick={() => {
+                              setReportTargetId(comment.id);
+                              setReportReason(REPORT_REASONS[0]);
+                              setReportDetails("");
+                            }}
+                          >
+                            <Flag className="size-3 text-muted-foreground" />
+                          </Button>
+                        )}
+
+                        {canDelete && (
+                          <Button
+                            type="button"
+                            size="icon-xs"
+                            variant="ghost"
+                            disabled={pending}
+                            title="Delete"
+                            onClick={() => handleDelete(comment.id)}
+                            className="text-destructive hover:text-destructive"
+                          >
+                            <Trash2 className="size-3" />
+                          </Button>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   <p className="text-sm whitespace-pre-wrap leading-relaxed">

@@ -5,6 +5,7 @@ import { requireUser } from "@/app/data/user/require-user";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { isDemoUser } from "@/lib/demo-account";
 import { Lock } from "lucide-react";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -55,18 +56,24 @@ export default async function DashboardLessonPlayerPage({
     lesson.Chapter.courseId,
     lesson.id
   );
-  const canComplete = quizzes.every((q) => q.hardPassed);
+  const isDemo = isDemoUser(user);
+  const canComplete = !isDemo && quizzes.every((q) => q.hardPassed);
 
   return (
     <div className="pb-12">
-      <CourseContent data={lesson} canComplete={canComplete} />
-      <LessonQuizzesSection courseSlug={slug} quizzes={quizzes} />
+      <CourseContent data={lesson} canComplete={canComplete} isDemo={isDemo} />
+      <LessonQuizzesSection
+        courseSlug={slug}
+        quizzes={quizzes}
+        isDemo={isDemo}
+      />
       <Suspense fallback={<DiscussionSkeleton />}>
         <LessonDiscussionLoader
           courseSlug={slug}
           lessonId={lesson.id}
           currentUserId={user.id}
           isAdmin={user.role === "admin"}
+          isDemo={isDemo}
         />
       </Suspense>
     </div>
@@ -78,11 +85,13 @@ async function LessonDiscussionLoader({
   lessonId,
   currentUserId,
   isAdmin,
+  isDemo,
 }: {
   courseSlug: string;
   lessonId: string;
   currentUserId: string;
   isAdmin: boolean;
+  isDemo: boolean;
 }) {
   const comments = await getLessonComments(lessonId);
   return (
@@ -91,6 +100,7 @@ async function LessonDiscussionLoader({
       lessonId={lessonId}
       currentUserId={currentUserId}
       isAdmin={isAdmin}
+      isDemo={isDemo}
       comments={comments}
     />
   );

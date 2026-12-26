@@ -11,13 +11,16 @@ import { Loader2 } from "lucide-react";
 export function EnrollmentButton({
     courseId,
     isFree = false,
+    isDemo = false,
 }: {
     courseId: string;
     isFree?: boolean;
+    isDemo?: boolean;
 }) {
     const [pending, startTransition] = useTransition();
 
     function onSubmit() {
+        if (isDemo) return;
         if (isFree) {
             triggerNavigationStart();
         }
@@ -38,8 +41,10 @@ export function EnrollmentButton({
     }
 
     return (
-        <Button onClick = {onSubmit} disabled={pending} className="w-full">
-            {pending ? (
+        <Button onClick = {onSubmit} disabled={pending || isDemo} className="w-full">
+            {isDemo ? (
+                "Demo Account (View Only)"
+            ) : pending ? (
                 <>
                 <Loader2 className="size-4 animate-spin"/>
                 Loading...
