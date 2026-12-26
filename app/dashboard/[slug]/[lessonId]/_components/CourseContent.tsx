@@ -2,12 +2,32 @@
 
 import { LessonContentType } from "@/app/data/course/get-lesson-content";
 import { RenderDescription } from "@/components/rich-text-editor/RenderDescription";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { tryCatch } from "@/hooks/try-catch";
 import { useConfetti } from "@/hooks/use-confetti";
 import { useConstructUrl } from "@/hooks/use-construct-url";
-import { CheckCircle, Lock } from "lucide-react";
-import { useTransition } from "react";
+import {
+  buildAttachmentDownloadUrl,
+  buildAttachmentViewUrl,
+  formatFileSize,
+  getAttachmentPreviewKind,
+  LessonAttachment,
+} from "@/lib/lesson-attachments";
+import {
+  CheckCircle,
+  Download,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  File,
+  FileArchive,
+  FileAudio,
+  FileImage,
+  FileText,
+  Lock,
+  Paperclip,
+} from "lucide-react";
+import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { markLessonComplete } from "../actions";
 
@@ -42,12 +62,35 @@ function VideoPlayer({
   );
 }
 
+function renderLessonFileIcon(att: LessonAttachment) {
+  const kind = getAttachmentPreviewKind(att);
+  const lower = att.name.toLowerCase();
+  if (kind === "audio") return <FileAudio className="size-4 text-primary shrink-0" />;
+  if (kind === "image") return <FileImage className="size-4 text-primary shrink-0" />;
+  if (kind === "pdf") return <FileText className="size-4 text-rose-500 shrink-0" />;
+  if (/\.(zip|rar|7z)$/.test(lower)) {
+    return <FileArchive className="size-4 text-amber-500 shrink-0" />;
+  }
+  if (/\.(doc|docx|ppt|pptx|xls|xlsx|txt|md|csv|rtf|odt|ods|odp)$/.test(lower)) {
+    return <FileText className="size-4 text-muted-foreground shrink-0" />;
+  }
+  return <File className="size-4 text-muted-foreground shrink-0" />;
+}
+
 export function CourseContent({ data, canComplete = true }: iAppProps) {
   const [pending, startTransition] = useTransition();
+  const [openPreviewIds, setOpenPreviewIds] = useState<Record<string, boolean>>(
+    {}
+  );
   const { triggerConfetti } = useConfetti();
 
   const isCompleted = data.lessonProgress.some((p) => p.completed);
   const hasVideo = Boolean(data.videoKey && data.videoKey.trim().length > 0);
+  const attachments = data.attachments ?? [];
+
+  function togglePreview(id: string) {
+    setOpenPreviewIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  }
 
   function onSubmit() {
     if (!canComplete) return;
@@ -116,6 +159,124 @@ export function CourseContent({ data, canComplete = true }: iAppProps) {
       {data.description && (
         <div className="pt-4">
           <RenderDescription json={data.description} />
+        </div>
+      )}
+
+      {attachments.length > 0 && (
+        <div className="pt-6 space-y-3">
+          <div className="flex items-center gap-2 border-b pb-2">
+            <Paperclip className="size-4 text-primary" />
+            <h2 className="text-base font-semibold text-foreground">
+              Lesson Files ({attachments.length})
+            </h2>
+          </div>
+
+          <div className="space-y-3">
+            {attachments.map((file) => {
+              const kind = getAttachmentPreviewKind(file);
+              const viewUrl = buildAttachmentViewUrl(file.key);
+              const downloadUrl = buildAttachmentDownloadUrl(file.key, file.name);
+              const isPreviewOpen = Boolean(openPreviewIds[file.id]);
+              const canTogglePreview = kind === "pdf" || kind === "image";
+
+              return (
+                <div
+                  key={file.id}
+                  className="rounded-lg border bg-card p-3.5 space-y-3"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                      {renderLessonFileIcon(file)}
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-foreground truncate">
+                          {file.name}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {formatFileSize(file.size)}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                      {canTogglePreview && (
+                        <>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => togglePreview(file.id)}
+                          >
+                            {isPreviewOpen ? (
+                              <>
+                                <EyeOff className="size-3.5 mr-1.5" />
+                                Hide
+                              </>
+                            ) : (
+                              <>
+                                <Eye className="size-3.5 mr-1.5" />
+                                Preview
+                              </>
+                            )}
+                          </Button>
+                          <a
+                            href={viewUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className={buttonVariants({
+                              variant: "outline",
+                              size: "sm",
+                            })}
+                          >
+                            <ExternalLink className="size-3.5 mr-1.5" />
+                            Open
+                          </a>
+                        </>
+                      )}
+
+                      <a
+                        href={downloadUrl}
+                        className={buttonVariants({
+                          variant: canTogglePreview ? "secondary" : "outline",
+                          size: "sm",
+                        })}
+                      >
+                        <Download className="size-3.5 mr-1.5" />
+                        Download
+                      </a>
+                    </div>
+                  </div>
+
+                  {kind === "audio" && (
+                    <audio
+                      controls
+                      preload="metadata"
+                      src={viewUrl}
+                      className="w-full"
+                    />
+                  )}
+
+                  {isPreviewOpen && kind === "pdf" && (
+                    <iframe
+                      src={viewUrl}
+                      title={file.name}
+                      className="w-full h-[600px] rounded-md border bg-background"
+                    />
+                  )}
+
+                  {isPreviewOpen && kind === "image" && (
+                    <div className="overflow-hidden rounded-md border bg-muted/20 p-2 flex justify-center">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={viewUrl}
+                        alt={file.name}
+                        className="max-h-[560px] w-auto rounded object-contain"
+                      />
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
     </div>

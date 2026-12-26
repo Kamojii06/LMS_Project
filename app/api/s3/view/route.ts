@@ -6,6 +6,18 @@ import { env } from "@/lib/env";
 import { prisma } from "@/lib/db";
 import { auth } from "@/lib/auth";
 import { QUIZ_IMAGE_KEY_PREFIX } from "@/lib/adaptive-quiz";
+import { LESSON_FILE_KEY_PREFIX } from "@/lib/lesson-attachments";
+
+function buildAttachmentContentDisposition(originalName: string): string {
+  const cleanName =
+    originalName.replace(/[\r\n"]/g, "_").trim() || "file";
+  const asciiFallback = cleanName.replace(/[^\x20-\x7E]/g, "_");
+  const encoded = encodeURIComponent(cleanName).replace(
+    /['()*]/g,
+    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`
+  );
+  return `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encoded}`;
+}
 
 const SIGNED_URL_EXPIRATION = 60 * 60; // 1 hour
 const PUBLIC_CACHE_TTL_MS = 25 * 60 * 1000; // 25 minutes
@@ -36,20 +48,28 @@ function setCachedPublicUrl(key: string, url: string) {
 
 export async function GET(req: NextRequest) {
   const key = req.nextUrl.searchParams.get("key")?.trim();
+  const isDownload = req.nextUrl.searchParams.get("download") === "1";
+  const requestedName = req.nextUrl.searchParams.get("name")?.trim();
 
   if (!key) {
     return NextResponse.json({ error: "Missing key" }, { status: 400 });
   }
 
   try {
-    const cachedPublicUrl = getCachedPublicUrl(key);
-    if (cachedPublicUrl) {
-      const response = NextResponse.redirect(cachedPublicUrl, 302);
-      response.headers.set(
-        "Cache-Control",
-        "public, max-age=1800, stale-while-revalidate=600"
-      );
-      return response;
+    const lessonFileCourseId = key.startsWith(LESSON_FILE_KEY_PREFIX)
+      ? key.split("/")[1] || null
+      : null;
+
+    if (!isDownload && !lessonFileCourseId) {
+      const cachedPublicUrl = getCachedPublicUrl(key);
+      if (cachedPublicUrl) {
+        const response = NextResponse.redirect(cachedPublicUrl, 302);
+        response.headers.set(
+          "Cache-Control",
+          "public, max-age=1800, stale-while-revalidate=600"
+        );
+        return response;
+      }
     }
 
     const isRichTextImage = key.startsWith("richtext/");
@@ -59,33 +79,35 @@ export async function GET(req: NextRequest) {
       ? key.split("/")[1] || null
       : null;
 
-    const [courseWithThumb, lessonWithMedia] = isRichTextImage || quizCourseId
-      ? [null, null]
-      : await Promise.all([
-          prisma.course.findFirst({
-            where: { fileKey: key },
-            select: { id: true, status: true },
-          }),
-          prisma.lesson.findFirst({
-            where: {
-              OR: [{ videoKey: key }, { thumbnailKey: key }],
-            },
-            select: {
-              id: true,
-              Chapter: {
-                select: {
-                  courseId: true,
+    const [courseWithThumb, lessonWithMedia] =
+      isRichTextImage || quizCourseId || lessonFileCourseId
+        ? [null, null]
+        : await Promise.all([
+            prisma.course.findFirst({
+              where: { fileKey: key },
+              select: { id: true, status: true },
+            }),
+            prisma.lesson.findFirst({
+              where: {
+                OR: [{ videoKey: key }, { thumbnailKey: key }],
+              },
+              select: {
+                id: true,
+                Chapter: {
+                  select: {
+                    courseId: true,
+                  },
                 },
               },
-            },
-          }),
-        ]);
+            }),
+          ]);
 
     const isPublicAsset =
-      isRichTextImage ||
-      (!!courseWithThumb &&
-        courseWithThumb.status === "Published" &&
-        !lessonWithMedia);
+      !lessonFileCourseId &&
+      (isRichTextImage ||
+        (!!courseWithThumb &&
+          courseWithThumb.status === "Published" &&
+          !lessonWithMedia));
 
     if (!isPublicAsset) {
       const session = await auth.api.getSession({
@@ -100,7 +122,10 @@ export async function GET(req: NextRequest) {
       }
 
       if (session.user.role !== "admin") {
-        const courseId = quizCourseId ?? lessonWithMedia?.Chapter.courseId;
+        const courseId =
+          quizCourseId ??
+          lessonFileCourseId ??
+          lessonWithMedia?.Chapter.courseId;
         if (!courseId) {
           return NextResponse.json({ error: "Access denied" }, { status: 403 });
         }
@@ -124,16 +149,27 @@ export async function GET(req: NextRequest) {
       }
     }
 
+    const responseContentDisposition = isDownload
+      ? buildAttachmentContentDisposition(
+          requestedName || key.split("/").pop() || "file"
+        )
+      : lessonFileCourseId
+      ? "inline"
+      : undefined;
+
     const command = new GetObjectCommand({
       Bucket: env.NEXT_PUBLIC_S3_BUCKET_NAME_IMAGES,
       Key: key,
+      ...(responseContentDisposition
+        ? { ResponseContentDisposition: responseContentDisposition }
+        : {}),
     });
 
     const signedUrl = await getSignedUrl(S3, command, {
       expiresIn: SIGNED_URL_EXPIRATION,
     });
 
-    if (isPublicAsset) {
+    if (isPublicAsset && !isDownload) {
       setCachedPublicUrl(key, signedUrl);
     }
 

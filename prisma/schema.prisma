@@ -155,6 +155,7 @@ model Lesson {
   description String?
   thumbnailKey String?
   videoKey String?
+  attachments Json?
   position Int
 
   createdAt DateTime @default(now())

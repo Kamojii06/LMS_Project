@@ -1,6 +1,7 @@
 import "server-only";
 import { requireUser } from "../user/require-user";
 import { prisma } from "@/lib/db";
+import { normalizeLessonAttachments } from "@/lib/lesson-attachments";
 import { notFound } from "next/navigation";
 
 export async function getLessonContent(lessonId: string) {
@@ -15,6 +16,7 @@ export async function getLessonContent(lessonId: string) {
       description: true,
       thumbnailKey: true,
       videoKey: true,
+      attachments: true,
       position: true,
       lessonProgress: {
         where: {
@@ -113,6 +115,7 @@ export async function getLessonContent(lessonId: string) {
 
   return {
     ...lesson,
+    attachments: normalizeLessonAttachments(lesson.attachments),
     lockedByChapterQuiz,
   };
 }

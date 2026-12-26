@@ -1,6 +1,7 @@
 import "server-only";
 
 import { prisma } from "@/lib/db";
+import { normalizeLessonAttachments } from "@/lib/lesson-attachments";
 import { requireAdmin } from "./require-admin";
 import { notFound } from "next/navigation";
 
@@ -21,6 +22,7 @@ export async function adminGetLesson(
       title: true,
       videoKey: true,
       thumbnailKey: true,
+      attachments: true,
       description: true,
       id: true,
       position: true,
@@ -31,7 +33,10 @@ export async function adminGetLesson(
     return notFound();
   }
 
-  return data;
+  return {
+    ...data,
+    attachments: normalizeLessonAttachments(data.attachments),
+  };
 }
 
 export type AdminLessonType = Awaited<ReturnType<typeof adminGetLesson>>;

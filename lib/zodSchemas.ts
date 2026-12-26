@@ -6,6 +6,10 @@ import {
   QUESTION_IMAGE_MIN_WIDTH,
   QUIZ_IMAGE_KEY_PREFIX,
 } from "./adaptive-quiz";
+import {
+  lessonAttachmentSchema,
+  MAX_LESSON_ATTACHMENTS,
+} from "./lesson-attachments";
 
 export const courseLevels = ["Beginner", "Intermediate", "Advanced"] as const;
 
@@ -88,6 +92,12 @@ export const lessonSchema = z.object({
     .or(z.literal("")),
   thumbnailKey: z.string().optional(),
   videoKey: z.string().optional(),
+  attachments: z
+    .array(lessonAttachmentSchema)
+    .max(MAX_LESSON_ATTACHMENTS, {
+      message: `At most ${MAX_LESSON_ATTACHMENTS} files per lesson`,
+    })
+    .optional(),
 });
 
 export type CourseSchemaType = z.infer<typeof courseSchema>;

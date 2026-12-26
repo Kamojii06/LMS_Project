@@ -8,6 +8,11 @@ import { S3 } from "@/lib/S3Client";
 import arcjet, { fixedWindow } from "@/lib/arcjet";
 import { auth } from "@/lib/auth";
 import { QUIZ_IMAGE_KEY_PREFIX } from "@/lib/adaptive-quiz";
+import {
+  isAllowedLessonFile,
+  LESSON_FILE_KEY_PREFIX,
+  MAX_LESSON_FILE_SIZE,
+} from "@/lib/lesson-attachments";
 
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024; // 5MB
 const MAX_VIDEO_SIZE = 5000 * 1024 * 1024; // 5GB
@@ -19,12 +24,36 @@ export const fileUploadSchema = z
     size: z.number().min(1, { message: "Size is required" }),
     isImage: z.boolean(),
     isRichText: z.boolean().optional(),
+    isFile: z.boolean().optional(),
     // 2026-12-24: Set for quiz question images. The course id goes into the
     // object key so /api/s3/view can check enrollment from the key alone.
     quizCourseId: z.string().uuid().optional(),
+    lessonCourseId: z.string().uuid().optional(),
   })
   .superRefine((data, ctx) => {
-    if (data.isImage) {
+    if (data.isFile) {
+      if (!data.lessonCourseId) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Missing course ID for lesson attachment",
+          path: ["lessonCourseId"],
+        });
+      }
+      if (!isAllowedLessonFile(data.fileName, data.contentType)) {
+        ctx.addIssue({
+          code: "custom",
+          message: "File type is not allowed for lesson attachments",
+          path: ["fileName"],
+        });
+      }
+      if (data.size > MAX_LESSON_FILE_SIZE) {
+        ctx.addIssue({
+          code: "custom",
+          message: "File size exceeds 50MB limit",
+          path: ["size"],
+        });
+      }
+    } else if (data.isImage) {
       if (!data.contentType.startsWith("image/")) {
         ctx.addIssue({
           code: "custom",
@@ -106,11 +135,15 @@ export async function POST(request: Request) {
       size,
       isImage,
       isRichText,
+      isFile,
       quizCourseId,
+      lessonCourseId,
     } = validation.data;
     const sanitizedName = fileName.replace(/[^\w.\- ]+/g, "_");
     const uniqueKey =
-      isImage && quizCourseId
+      isFile && lessonCourseId
+        ? `${LESSON_FILE_KEY_PREFIX}${lessonCourseId}/${uuidv4()}-${sanitizedName}`
+        : isImage && quizCourseId
         ? `${QUIZ_IMAGE_KEY_PREFIX}${quizCourseId}/${uuidv4()}-${sanitizedName}`
         : isImage && isRichText
         ? `richtext/${uuidv4()}-${sanitizedName}`
@@ -118,7 +151,7 @@ export async function POST(request: Request) {
 
     const command = new PutObjectCommand({
       Bucket: env.NEXT_PUBLIC_S3_BUCKET_NAME_IMAGES,
-      ContentType: contentType,
+      ContentType: contentType || "application/octet-stream",
       ContentLength: size,
       Key: uniqueKey,
     });
