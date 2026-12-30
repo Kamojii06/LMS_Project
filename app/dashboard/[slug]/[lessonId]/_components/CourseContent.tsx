@@ -1,11 +1,13 @@
 "use client";
 
 import { LessonContentType } from "@/app/data/course/get-lesson-content";
+import { LessonFlashcards } from "@/components/lesson/LessonFlashcards";
 import { RenderDescription } from "@/components/rich-text-editor/RenderDescription";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { tryCatch } from "@/hooks/try-catch";
 import { useConfetti } from "@/hooks/use-confetti";
 import { useConstructUrl } from "@/hooks/use-construct-url";
+import { extractLessonFlashcards } from "@/lib/lesson-flashcards";
 import {
   buildAttachmentDownloadUrl,
   buildAttachmentViewUrl,
@@ -13,8 +15,10 @@ import {
   getAttachmentPreviewKind,
   LessonAttachment,
 } from "@/lib/lesson-attachments";
+import { cn } from "@/lib/utils";
 import {
   CheckCircle,
+  Columns2,
   Download,
   ExternalLink,
   Eye,
@@ -24,10 +28,12 @@ import {
   FileAudio,
   FileImage,
   FileText,
+  Layers,
+  List,
   Lock,
   Paperclip,
 } from "lucide-react";
-import { useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { markLessonComplete } from "../actions";
 
@@ -87,7 +93,15 @@ export function CourseContent({
   const [openPreviewIds, setOpenPreviewIds] = useState<Record<string, boolean>>(
     {}
   );
+  const [studyView, setStudyView] = useState<"split" | "flashcards" | "list">(
+    "split"
+  );
   const { triggerConfetti } = useConfetti();
+
+  const flashcards = useMemo(
+    () => extractLessonFlashcards(data.description),
+    [data.description]
+  );
 
   const isCompleted = data.lessonProgress.some((p) => p.completed);
   const hasVideo = Boolean(data.videoKey && data.videoKey.trim().length > 0);
@@ -194,6 +208,59 @@ export function CourseContent({
                 </p>
               </div>
             </div>
+          </div>
+        ) : flashcards.length > 0 ? (
+          <div className="pt-4 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="inline-flex items-center gap-1 rounded-lg border bg-muted/40 p-1">
+                {(
+                  [
+                    { key: "split", label: "Song song", icon: Columns2 },
+                    { key: "flashcards", label: "Flashcard", icon: Layers },
+                    { key: "list", label: "Danh sách", icon: List },
+                  ] as const
+                ).map(({ key, label, icon: Icon }) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setStudyView(key)}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
+                      studyView === key
+                        ? "bg-background text-foreground shadow-sm border border-border"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    <Icon className="size-3.5" />
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <span className="text-xs text-muted-foreground">
+                {flashcards.length} từ vựng
+              </span>
+            </div>
+
+            {studyView === "split" ? (
+              <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_360px] gap-6 items-start">
+                <div className="order-2 xl:order-1 min-w-0">
+                  <RenderDescription json={data.description} />
+                </div>
+                <div className="order-1 xl:order-2 xl:sticky xl:top-20">
+                  <LessonFlashcards
+                    lessonId={data.id}
+                    cards={flashcards}
+                    compact
+                  />
+                </div>
+              </div>
+            ) : studyView === "flashcards" ? (
+              <div className="max-w-2xl mx-auto">
+                <LessonFlashcards lessonId={data.id} cards={flashcards} />
+              </div>
+            ) : (
+              <RenderDescription json={data.description} />
+            )}
           </div>
         ) : (
           <div className="pt-4">

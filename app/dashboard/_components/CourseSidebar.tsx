@@ -10,16 +10,25 @@ import {
 import { Progress } from "@/components/ui/progress";
 import { useCourseProgress } from "@/hooks/use-course-progress";
 import { cn } from "@/lib/utils";
-import { Award, Check, ChevronDown, Lock, MapIcon, Play } from "lucide-react";
+import {
+  Award,
+  Check,
+  ChevronDown,
+  Lock,
+  MapIcon,
+  PanelLeftClose,
+  Play,
+} from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { LessonItem } from "./LessonItem";
 
 interface iAppProps {
   course: CourseSidebarDataType["course"];
+  onCollapse?: () => void;
 }
 
-export function CourseSidebar({ course }: iAppProps) {
+export function CourseSidebar({ course, onCollapse }: iAppProps) {
   const pathname = usePathname();
   const currentSegment = pathname.split("/").pop();
   const isMasteryActive = pathname.endsWith(`/dashboard/${course.slug}/mastery`);
@@ -60,6 +69,19 @@ export function CourseSidebar({ course }: iAppProps) {
               {course.category}
             </p>
           </div>
+
+          {onCollapse && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              onClick={onCollapse}
+              title="Ẩn sidebar (Ctrl+B)"
+              className="hidden lg:inline-flex shrink-0 text-muted-foreground hover:text-foreground"
+            >
+              <PanelLeftClose className="size-4" />
+            </Button>
+          )}
         </div>
 
         <div className="space-y-2">
@@ -104,6 +126,14 @@ export function CourseSidebar({ course }: iAppProps) {
             Boolean(chapter.chapterQuiz) &&
             pathname.includes(`/quiz/${chapter.chapterQuiz?.id}`);
 
+          const hasLeadingLabel =
+            /^(?:第[0-9０-９一二三四五六七八九十]+課|Chapter\s+\d+|Chương\s+\d+)/i.test(
+              chapter.title.trim()
+            );
+          const displayChapterTitle = hasLeadingLabel
+            ? chapter.title
+            : `${chapter.position}: ${chapter.title}`;
+
           return (
             <Collapsible
               key={chapter.id}
@@ -118,7 +148,7 @@ export function CourseSidebar({ course }: iAppProps) {
                   <Button
                     variant="outline"
                     className={cn(
-                      "w-full p-3 h-auto flex items-center gap-2",
+                      "group w-full p-3 h-auto flex items-center gap-2",
                       chapter.isLocked && "opacity-75 bg-muted/30"
                     )}
                   />
@@ -128,12 +158,12 @@ export function CourseSidebar({ course }: iAppProps) {
                   {chapter.isLocked ? (
                     <Lock className="size-4 text-muted-foreground" />
                   ) : (
-                    <ChevronDown className="size-4 text-primary" />
+                    <ChevronDown className="size-4 text-primary transition-transform duration-200 group-data-[state=closed]:-rotate-90 group-aria-[expanded=false]:-rotate-90" />
                   )}
                 </div>
                 <div className="flex-1 text-left min-w-0">
                   <p className="font-semibold text-sm truncate text-foreground">
-                    {chapter.position}: {chapter.title}
+                    {displayChapterTitle}
                   </p>
                   <p className="text-[10px] text-muted-foreground font-medium truncate">
                     {chapter.lessons.length}{" "}
