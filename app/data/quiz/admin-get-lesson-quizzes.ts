@@ -2,6 +2,7 @@ import "server-only";
 
 import { requireAdmin } from "@/app/data/admin/require-admin";
 import {
+  normalizeQuestionAudio,
   normalizeQuestionImage,
   normalizeQuizOptions,
   QuestionType,
@@ -122,6 +123,7 @@ export async function adminGetLessonQuizzesData(
         explanation: q.explanation ?? "",
         difficulty: q.difficulty as QuizDifficultyLevel,
         image: normalizeQuestionImage(q.image),
+        audio: normalizeQuestionAudio(q.audio),
       };
     }),
   }));

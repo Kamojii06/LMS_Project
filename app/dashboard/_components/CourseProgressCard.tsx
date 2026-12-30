@@ -1,9 +1,8 @@
 "use client";
 
+import { CourseCoverImage } from "@/components/course/CourseCoverImage";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { useConstructUrl } from "@/hooks/use-construct-url";
-import Image from "next/image";
 import Link from "next/link";
 import { buttonVariants } from "@/components/ui/button";
 import { EnrolledCourseType } from "@/app/data/user/get-enrolled-courses";
@@ -15,7 +14,6 @@ interface iAppProps {
 }
 
 export function CourseProgressCard({ data }: iAppProps) {
-  const thumbnailUrl = useConstructUrl(data.Course.fileKey);
   const { totalLessons, completedLessons, progressPercentage } =
     useCourseProgress({
       courseData: data.Course as unknown as Parameters<
@@ -27,13 +25,11 @@ export function CourseProgressCard({ data }: iAppProps) {
     <Card className="group relative py-0 gap-0">
       <Badge className="absolute top-2 right-2 z-10">{data.Course.level}</Badge>
 
-      <Image
-        width={600}
-        height={400}
-        src={thumbnailUrl}
-        className="w-full rounded-t-xl aspect-video object-cover"
+      <CourseCoverImage
+        fileKey={data.Course.fileKey}
         alt={data.Course.title}
-        unoptimized
+        coverSettings={data.Course.coverSettings}
+        variant="card"
       />
 
       <CardContent className="p-4 flex flex-1 flex-col">

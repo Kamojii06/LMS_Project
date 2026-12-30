@@ -1,6 +1,7 @@
 import { getQuizAttemptReviewData } from "@/app/data/quiz/get-student-quiz-data";
 import { ExplanationText, PromptText } from "@/components/quiz/PromptText";
 import { QuestionImageView } from "@/components/quiz/QuestionImageView";
+import { QuizAudioPlayer } from "@/components/quiz/QuizAudioPlayer";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -184,6 +185,9 @@ export default async function QuizAttemptReviewPage({
                       }
                     />
                   </div>
+                  {item.audio && (
+                    <QuizAudioPlayer audio={item.audio} allowTranscript compact />
+                  )}
                   {item.image && <QuestionImageView image={item.image} />}
 
                   {isMcq ? (

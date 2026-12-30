@@ -15,6 +15,7 @@ export async function adminGetCourse(id: string) {
       title: true,
       description: true,
       fileKey: true,
+      coverSettings: true,
       price: true,
       duration: true,
       level: true,

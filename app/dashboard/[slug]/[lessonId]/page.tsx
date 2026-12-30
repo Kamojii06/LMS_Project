@@ -1,3 +1,4 @@
+import { getCourseSidebarData } from "@/app/data/course/get-course-sidebar-data";
 import { getLessonContent } from "@/app/data/course/get-lesson-content";
 import { getLessonComments } from "@/app/data/discussion/get-lesson-comments";
 import { getLessonQuizzesForStudent } from "@/app/data/quiz/get-student-quiz-data";
@@ -24,9 +25,15 @@ export default async function DashboardLessonPlayerPage({
   params: Params;
 }) {
   const { slug, lessonId } = await params;
-  const [user, lesson] = await Promise.all([
+  const sidebarPromise = getCourseSidebarData(slug);
+  const quizzesPromise = sidebarPromise
+    .then((sidebar) => getLessonQuizzesForStudent(sidebar.course.id, lessonId))
+    .catch(() => []);
+
+  const [user, lesson, quizzes] = await Promise.all([
     requireUser(),
     getLessonContent(lessonId),
+    quizzesPromise,
   ]);
 
   if (lesson.lockedByChapterQuiz) {
@@ -52,10 +59,6 @@ export default async function DashboardLessonPlayerPage({
     );
   }
 
-  const quizzes = await getLessonQuizzesForStudent(
-    lesson.Chapter.courseId,
-    lesson.id
-  );
   const isDemo = isDemoUser(user);
   const canComplete = !isDemo && quizzes.every((q) => q.hardPassed);
 

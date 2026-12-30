@@ -92,10 +92,11 @@ model Verification {
 model Course {
   id String @id @default(uuid())
 
-  title       String
-  description String
-  fileKey     String
-  price       Int
+  title         String
+  description   String
+  fileKey       String
+  coverSettings Json?
+  price         Int
   duration    Int
   level       CourseLevel @default(Beginner)
 
@@ -273,7 +274,8 @@ model QuizQuestion {
   // 2026-12-24: Optional picture shown below the question. Holds either an
   // uploaded file key or draw.io XML, plus its display width
   // (see QuestionImage in lib/adaptive-quiz.ts).
-  image         Json?
+  image          Json?
+  audio          Json?
 
   @@index([quizId, difficulty])
 }

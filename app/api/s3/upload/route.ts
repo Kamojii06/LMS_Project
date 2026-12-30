@@ -7,7 +7,7 @@ import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { S3 } from "@/lib/S3Client";
 import arcjet, { fixedWindow } from "@/lib/arcjet";
 import { auth } from "@/lib/auth";
-import { QUIZ_IMAGE_KEY_PREFIX } from "@/lib/adaptive-quiz";
+import { MAX_QUIZ_AUDIO_SIZE, QUIZ_AUDIO_KEY_PREFIX, QUIZ_IMAGE_KEY_PREFIX } from "@/lib/adaptive-quiz";
 import { DEMO_READ_ONLY_MESSAGE, isDemoUser } from "@/lib/demo-account";
 import {
   isAllowedLessonFile,
@@ -24,6 +24,7 @@ export const fileUploadSchema = z
     contentType: z.string().min(1, { message: "Content type is required" }),
     size: z.number().min(1, { message: "Size is required" }),
     isImage: z.boolean(),
+    isAudio: z.boolean().optional(),
     isRichText: z.boolean().optional(),
     isFile: z.boolean().optional(),
     // 2026-12-24: Set for quiz question images. The course id goes into the
@@ -32,7 +33,33 @@ export const fileUploadSchema = z
     lessonCourseId: z.string().uuid().optional(),
   })
   .superRefine((data, ctx) => {
-    if (data.isFile) {
+    if (data.isAudio) {
+      if (!data.quizCourseId) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Missing course ID for quiz audio",
+          path: ["quizCourseId"],
+        });
+      }
+      const isAudioMime = data.contentType.startsWith("audio/");
+      const isAudioExt = /\.(mp3|wav|m4a|ogg|aac|webm|flac)$/i.test(
+        data.fileName
+      );
+      if (!isAudioMime && !isAudioExt) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Only audio files (mp3, wav, m4a, ogg, aac, webm, flac) are allowed",
+          path: ["contentType"],
+        });
+      }
+      if (data.size > MAX_QUIZ_AUDIO_SIZE) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Audio size exceeds 25MB limit",
+          path: ["size"],
+        });
+      }
+    } else if (data.isFile) {
       if (!data.lessonCourseId) {
         ctx.addIssue({
           code: "custom",
@@ -142,6 +169,7 @@ export async function POST(request: Request) {
       contentType,
       size,
       isImage,
+      isAudio,
       isRichText,
       isFile,
       quizCourseId,
@@ -149,7 +177,9 @@ export async function POST(request: Request) {
     } = validation.data;
     const sanitizedName = fileName.replace(/[^\w.\- ]+/g, "_");
     const uniqueKey =
-      isFile && lessonCourseId
+      isAudio && quizCourseId
+        ? `${QUIZ_AUDIO_KEY_PREFIX}${quizCourseId}/${uuidv4()}-${sanitizedName}`
+        : isFile && lessonCourseId
         ? `${LESSON_FILE_KEY_PREFIX}${lessonCourseId}/${uuidv4()}-${sanitizedName}`
         : isImage && quizCourseId
         ? `${QUIZ_IMAGE_KEY_PREFIX}${quizCourseId}/${uuidv4()}-${sanitizedName}`

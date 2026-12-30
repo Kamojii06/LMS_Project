@@ -5,7 +5,7 @@ import { S3 } from "@/lib/S3Client";
 import { env } from "@/lib/env";
 import { prisma } from "@/lib/db";
 import { auth } from "@/lib/auth";
-import { QUIZ_IMAGE_KEY_PREFIX } from "@/lib/adaptive-quiz";
+import { QUIZ_AUDIO_KEY_PREFIX, QUIZ_IMAGE_KEY_PREFIX } from "@/lib/adaptive-quiz";
 import { DEMO_READ_ONLY_MESSAGE, isDemoUser } from "@/lib/demo-account";
 import { LESSON_FILE_KEY_PREFIX } from "@/lib/lesson-attachments";
 
@@ -67,7 +67,7 @@ export async function GET(req: NextRequest) {
         const response = NextResponse.redirect(cachedPublicUrl, 302);
         response.headers.set(
           "Cache-Control",
-          "public, max-age=1800, stale-while-revalidate=600"
+          "public, max-age=1800, s-maxage=1800, stale-while-revalidate=600"
         );
         return response;
       }
@@ -79,9 +79,15 @@ export async function GET(req: NextRequest) {
     const quizCourseId = key.startsWith(QUIZ_IMAGE_KEY_PREFIX)
       ? key.split("/")[1] || null
       : null;
+    const quizAudioCourseId = key.startsWith(QUIZ_AUDIO_KEY_PREFIX)
+      ? key.split("/")[1] || null
+      : null;
 
     const [courseWithThumb, lessonWithMedia] =
-      isRichTextImage || quizCourseId || lessonFileCourseId
+      isRichTextImage ||
+      quizCourseId ||
+      quizAudioCourseId ||
+      lessonFileCourseId
         ? [null, null]
         : await Promise.all([
             prisma.course.findFirst({
@@ -105,6 +111,7 @@ export async function GET(req: NextRequest) {
 
     const isPublicAsset =
       !lessonFileCourseId &&
+      !quizAudioCourseId &&
       (isRichTextImage ||
         (!!courseWithThumb &&
           courseWithThumb.status === "Published" &&
@@ -132,6 +139,7 @@ export async function GET(req: NextRequest) {
       if (session.user.role !== "admin") {
         const courseId =
           quizCourseId ??
+          quizAudioCourseId ??
           lessonFileCourseId ??
           lessonWithMedia?.Chapter.courseId;
         if (!courseId) {
@@ -185,7 +193,7 @@ export async function GET(req: NextRequest) {
     response.headers.set(
       "Cache-Control",
       isPublicAsset
-        ? "public, max-age=1800, stale-while-revalidate=600"
+        ? "public, max-age=1800, s-maxage=1800, stale-while-revalidate=600"
         : "no-store"
     );
     return response;

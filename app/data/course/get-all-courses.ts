@@ -18,6 +18,7 @@ const getCachedPublishedCourses = unstable_cache(
         smallDescription: true,
         slug: true,
         fileKey: true,
+        coverSettings: true,
         id: true,
         level: true,
         duration: true,

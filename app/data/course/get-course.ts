@@ -19,6 +19,7 @@ export async function getIndividualCourse(slug: string) {
       description: true,
       smallDescription: true,
       fileKey: true,
+      coverSettings: true,
       price: true,
       duration: true,
       level: true,

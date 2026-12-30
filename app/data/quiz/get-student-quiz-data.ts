@@ -8,6 +8,7 @@ import {
   isScorePassingChapterRatio,
   MasterySnapshot,
   normalizeAttemptAnswers,
+  normalizeQuestionAudio,
   normalizeQuestionImage,
   normalizeQuizOptions,
   QuestionType,
@@ -739,6 +740,7 @@ export async function getQuizPlaySessionData(slug: string, quizId: string) {
       includeInFinal: Boolean(q.includeInFinal),
       explanation: q.explanation ?? null,
       image: normalizeQuestionImage(q.image),
+      audio: normalizeQuestionAudio(q.audio),
       difficulty: q.difficulty as QuizDifficultyLevel,
     };
   });

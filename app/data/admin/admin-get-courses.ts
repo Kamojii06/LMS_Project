@@ -19,6 +19,7 @@ export async function adminGetCourses() {
       status: true,
       price: true,
       fileKey: true,
+      coverSettings: true,
       slug: true,
     },
   });

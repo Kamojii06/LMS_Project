@@ -4,18 +4,16 @@ import {
   getEnrolledCourses,
 } from "@/app/data/course/get-enrolled-courses";
 import { PublicCourseCard } from "@/app/(public)/_components/PublicCourseCard";
+import { CourseCoverImage } from "@/components/course/CourseCoverImage";
 import { EmptyState } from "@/components/general/EmptyState";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
-import { useConstructUrl } from "@/hooks/use-construct-url";
 import { BookOpen, CheckCircle2, PlayCircle, TimerIcon } from "lucide-react";
-import Image from "next/image";
 import Link from "next/link";
 
 function EnrolledCourseCard({ course }: { course: EnrolledCourseType }) {
-  const thumbnailUrl = useConstructUrl(course.fileKey);
   const lessons = course.chapter.flatMap((ch) => ch.lessons);
   const totalLessons = lessons.length;
   const completedLessons = lessons.filter((lesson) =>
@@ -37,13 +35,11 @@ function EnrolledCourseCard({ course }: { course: EnrolledCourseType }) {
         <Badge className="absolute top-2 right-2 z-10">{course.level}</Badge>
       )}
 
-      <Image
-        width={600}
-        height={400}
-        src={thumbnailUrl}
+      <CourseCoverImage
+        fileKey={course.fileKey}
         alt={course.title}
-        unoptimized
-        className="w-full rounded-t-xl aspect-video object-cover"
+        coverSettings={course.coverSettings}
+        variant="card"
       />
 
       <CardContent className="p-4 flex flex-1 flex-col">

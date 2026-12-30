@@ -1,3 +1,4 @@
 {
+  "regions": ["sin1"],
   "installCommand": "node scripts/sync-submodule.mjs && pnpm install"
 }

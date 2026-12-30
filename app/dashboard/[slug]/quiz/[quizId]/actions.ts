@@ -12,6 +12,7 @@ import {
   isStarOrderAnswerCorrect,
   isTextAnswerCorrect,
   normalizeClozeWordBank,
+  normalizeQuestionAudio,
   normalizeQuestionImage,
   normalizeQuizOptions,
   normalizeStarOrderAnswer,
@@ -175,6 +176,7 @@ export async function submitQuizAttemptAction(
             difficulty: true,
             explanation: true,
             image: true,
+            audio: true,
           },
         })
       : await prisma.quizQuestion.findMany({
@@ -192,6 +194,7 @@ export async function submitQuizAttemptAction(
             difficulty: true,
             explanation: true,
             image: true,
+            audio: true,
           },
         });
 
@@ -232,6 +235,7 @@ export async function submitQuizAttemptAction(
             difficulty: dbQ.difficulty as QuizDifficultyLevel,
             explanation: dbQ.explanation ?? null,
             image: normalizeQuestionImage(dbQ.image),
+            audio: normalizeQuestionAudio(dbQ.audio),
             isCorrect,
           };
         }
@@ -263,6 +267,7 @@ export async function submitQuizAttemptAction(
             difficulty: dbQ.difficulty as QuizDifficultyLevel,
             explanation: dbQ.explanation ?? null,
             image: normalizeQuestionImage(dbQ.image),
+            audio: normalizeQuestionAudio(dbQ.audio),
             isCorrect,
           };
         }
@@ -293,6 +298,7 @@ export async function submitQuizAttemptAction(
             difficulty: dbQ.difficulty as QuizDifficultyLevel,
             explanation: dbQ.explanation ?? null,
             image: normalizeQuestionImage(dbQ.image),
+            audio: normalizeQuestionAudio(dbQ.audio),
             isCorrect: evalRes.isCorrect,
           };
         }
@@ -315,6 +321,7 @@ export async function submitQuizAttemptAction(
           difficulty: dbQ.difficulty as QuizDifficultyLevel,
           explanation: dbQ.explanation ?? null,
           image: normalizeQuestionImage(dbQ.image),
+          audio: normalizeQuestionAudio(dbQ.audio),
           isCorrect,
         };
       }

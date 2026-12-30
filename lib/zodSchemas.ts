@@ -6,8 +6,16 @@ import {
   parseClozePrompt,
   QUESTION_IMAGE_MAX_WIDTH,
   QUESTION_IMAGE_MIN_WIDTH,
+  QUIZ_AUDIO_KEY_PREFIX,
   QUIZ_IMAGE_KEY_PREFIX,
 } from "./adaptive-quiz";
+import {
+  COVER_ASPECT_RATIOS,
+  COVER_FITS,
+  COVER_HERO_MAX_WIDTH,
+  COVER_HERO_MIN_WIDTH,
+  COVER_POSITIONS,
+} from "./course-cover";
 import {
   lessonAttachmentSchema,
   MAX_LESSON_ATTACHMENTS,
@@ -31,6 +39,13 @@ export const courseCategories = [
   "Teaching & Academics",
 ] as const;
 
+export const courseCoverSettingsSchema = z.object({
+  aspectRatio: z.enum(COVER_ASPECT_RATIOS),
+  fit: z.enum(COVER_FITS),
+  position: z.enum(COVER_POSITIONS),
+  heroWidth: z.number().min(COVER_HERO_MIN_WIDTH).max(COVER_HERO_MAX_WIDTH),
+});
+
 export const courseSchema = z.object({
   title: z
     .string()
@@ -42,6 +57,8 @@ export const courseSchema = z.object({
     .min(3, { message: "Description must be at least 3 characters long" }),
 
   fileKey: z.string().min(1, { message: "File is required" }),
+
+  coverSettings: courseCoverSettingsSchema.optional(),
 
   price: z.number().min(0, { message: "Price must be 0 or greater" }),
 
@@ -191,6 +208,16 @@ export const questionImageSchema = z.discriminatedUnion("kind", [
   }),
 ]);
 
+export const questionAudioSchema = z.object({
+  key: z
+    .string()
+    .max(500)
+    .startsWith(QUIZ_AUDIO_KEY_PREFIX, { message: "Invalid audio file" }),
+  title: z.string().max(200).optional(),
+  maxPlays: z.number().int().min(1).max(20).nullable().optional(),
+  transcript: z.string().max(20000).optional(),
+});
+
 export const quizQuestionSchema = z
   .object({
     quizId: z.string().uuid({ message: "Invalid quiz id" }),
@@ -211,6 +238,7 @@ export const quizQuestionSchema = z
     isCritical: z.boolean().optional().default(false),
     includeInFinal: z.boolean().optional().default(false),
     explanation: z.string().optional(),
+    audio: questionAudioSchema.nullable().optional(),
     difficulty: z.enum(quizDifficulties, {
       message: "Difficulty is required",
     }),

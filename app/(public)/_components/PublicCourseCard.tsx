@@ -1,8 +1,7 @@
+import { CourseCoverImage } from "@/components/course/CourseCoverImage";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { PublicCourseType } from "@/app/data/course/get-all-courses";
-import { useConstructUrl } from "@/hooks/use-construct-url";
-import Image from "next/image";
 import Link from "next/link";
 import { SchoolIcon, TimerIcon } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
@@ -13,8 +12,6 @@ interface iAppProps {
 }
 
 export function PublicCourseCard({ data }: iAppProps) {
-  const thumbnailUrl = useConstructUrl(data.fileKey);
-
   return (
     <Card className="group relative py-0 gap-0 h-full">
       {data.price === 0 && (
@@ -24,13 +21,11 @@ export function PublicCourseCard({ data }: iAppProps) {
       )}
       <Badge className="absolute top-2 right-2 z-10">{data.level}</Badge>
 
-      <Image
-        width={600}
-        height={400}
-        src={thumbnailUrl}
-        className="w-full rounded-t-xl aspect-video object-cover"
+      <CourseCoverImage
+        fileKey={data.fileKey}
         alt={data.title}
-        unoptimized
+        coverSettings={data.coverSettings}
+        variant="card"
       />
 
       <CardContent className="p-4 flex flex-1 flex-col">

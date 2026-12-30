@@ -24,10 +24,65 @@ export type QuestionImage =
   | { kind: "drawio"; xml: string; width: number };
 
 export const QUIZ_IMAGE_KEY_PREFIX = "quiz/";
+export const QUIZ_AUDIO_KEY_PREFIX = "quiz-audio/";
+export const MAX_QUIZ_AUDIO_SIZE = 25 * 1024 * 1024; // 25MB
 export const QUESTION_IMAGE_MIN_WIDTH = 15;
 export const QUESTION_IMAGE_MAX_WIDTH = 100;
 export const QUESTION_IMAGE_DEFAULT_WIDTH = 60;
 export const DRAWIO_XML_MAX_LENGTH = 300_000;
+
+export interface QuestionAudio {
+  key: string;
+  title?: string;
+  maxPlays?: number | null;
+  transcript?: string;
+}
+
+export function normalizeQuestionAudio(raw: unknown): QuestionAudio | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const rec = raw as Record<string, unknown>;
+  const key = typeof rec.key === "string" ? rec.key.trim() : "";
+  if (!key) return null;
+  const title =
+    typeof rec.title === "string" && rec.title.trim()
+      ? rec.title.trim()
+      : undefined;
+  const rawMaxPlays = rec.maxPlays;
+  let maxPlays: number | null | undefined = undefined;
+  if (rawMaxPlays === null || rawMaxPlays === "") {
+    maxPlays = null;
+  } else if (rawMaxPlays !== undefined) {
+    const parsed = Number(rawMaxPlays);
+    if (Number.isFinite(parsed) && parsed >= 1) {
+      maxPlays = Math.min(20, Math.floor(parsed));
+    }
+  }
+  const transcript =
+    typeof rec.transcript === "string" && rec.transcript.trim()
+      ? rec.transcript.trim()
+      : undefined;
+  return {
+    key,
+    ...(title ? { title } : {}),
+    ...(maxPlays !== undefined ? { maxPlays } : {}),
+    ...(transcript ? { transcript } : {}),
+  };
+}
+
+export function splitPromptContext(prompt: string): {
+  contextText: string | null;
+  mainText: string;
+} {
+  if (!prompt) return { contextText: null, mainText: "" };
+  const ctxMatch = prompt.match(/^:::context\n([\s\S]*?)\n:::\s*/);
+  if (!ctxMatch) {
+    return { contextText: null, mainText: prompt };
+  }
+  return {
+    contextText: ctxMatch[1].trim(),
+    mainText: prompt.slice(ctxMatch[0].length),
+  };
+}
 
 const CODE_FENCE = "`".repeat(3);
 
@@ -929,6 +984,7 @@ export interface SavedAttemptAnswerItem {
   difficulty?: QuizDifficultyLevel;
   explanation?: string | null;
   image?: QuestionImage | null;
+  audio?: QuestionAudio | null;
   isCorrect: boolean;
 }
 
@@ -982,6 +1038,7 @@ export function normalizeAttemptAnswers(
         difficulty,
         explanation: rec.explanation ? String(rec.explanation) : null,
         image: normalizeQuestionImage(rec.image),
+        audio: normalizeQuestionAudio(rec.audio),
         isCorrect: Boolean(rec.isCorrect),
       };
     })
@@ -1217,10 +1274,14 @@ function shuffleArray<T>(items: T[]): T[] {
 
 function getSharedContextKey(item: unknown): string | null {
   if (!item || typeof item !== "object") return null;
-  const rec = item as { questionText?: unknown };
+  const rec = item as { questionText?: unknown; audio?: unknown };
   if (typeof rec.questionText === "string") {
-    const ctxMatch = rec.questionText.match(/^:::context\n([\s\S]*?)\n:::/);
-    if (ctxMatch) return ctxMatch[1].trim();
+    const { contextText } = splitPromptContext(rec.questionText);
+    if (contextText) return `ctx:${contextText}`;
+  }
+  const audio = normalizeQuestionAudio(rec.audio);
+  if (audio?.key) {
+    return `audio:${audio.key}`;
   }
   return null;
 }
@@ -1429,6 +1490,8 @@ export interface BulkImportAssets {
   drawioByName?: Record<string, string>;
   /** Map basename (lowercase) -> uploaded S3 key */
   imageKeyByName?: Record<string, string>;
+  /** Map basename (lowercase) -> uploaded audio S3 key */
+  audioKeyByName?: Record<string, string>;
 }
 
 export interface ParsedBulkQuestion {
@@ -1444,6 +1507,7 @@ export interface ParsedBulkQuestion {
   explanation?: string;
   difficulty: QuizDifficultyLevel;
   image?: QuestionImage;
+  audio?: QuestionAudio;
   groupId?: string;
   groupTitle?: string;
   hasCode?: boolean;
@@ -1536,6 +1600,12 @@ const BULK_DRAWIO_META_REGEX =
 const BULK_IMAGE_META_REGEX =
   /^(?:Image|Img)\s*[:=]\s*(.*?)(?:\s*\|\s*(\d+)%?)?$/i;
 const BULK_WIDTH_META_REGEX = /^(?:ImageWidth|Width)\s*[:=]\s*(\d+)%?$/i;
+const BULK_AUDIO_META_REGEX =
+  /^(?:Audio|Sound|Track|Nghe)\s*[:=]\s*(.*?)(?:\s*\|\s*(\d+)\s*(?:plays?|lần)?)?$/i;
+const BULK_AUDIO_PLAYS_REGEX =
+  /^(?:AudioPlays|MaxPlays|Plays|Số\s*lần\s*nghe)\s*[:=]\s*(\d+|unlimited)$/i;
+const BULK_TRANSCRIPT_META_REGEX =
+  /^(?:Transcript|Script|Lời\s*thoại)\s*[:=]\s*(.*)$/i;
 const BULK_OPTION_LINE_REGEX = /^(\*)?\s*\(?([ABCD])\)?(\*)?\s*[.):\-]\s*(.+)$/i;
 const BULK_PAREN_OPTION_REGEX = /^(\*)?\s*\(([ABCD])\)\s+(.+)$/i;
 const BULK_BANK_META_REGEX =
@@ -1561,7 +1631,10 @@ function isBulkImageMetaLine(trimmed: string): boolean {
   return (
     BULK_DRAWIO_META_REGEX.test(trimmed) ||
     BULK_IMAGE_META_REGEX.test(trimmed) ||
-    BULK_WIDTH_META_REGEX.test(trimmed)
+    BULK_WIDTH_META_REGEX.test(trimmed) ||
+    BULK_AUDIO_META_REGEX.test(trimmed) ||
+    BULK_AUDIO_PLAYS_REGEX.test(trimmed) ||
+    BULK_TRANSCRIPT_META_REGEX.test(trimmed)
   );
 }
 
@@ -1913,6 +1986,80 @@ function blockHasQuestionBody(lines: string[]): boolean {
   return false;
 }
 
+function resolveDirectiveAudio(params: {
+  trimmed: string;
+  assets: BulkImportAssets;
+  pendingMaxPlays?: number | null;
+  pendingTranscript?: string;
+  label: string;
+}): {
+  matched: boolean;
+  audio?: QuestionAudio;
+  maxPlaysOnly?: number | null;
+  transcriptStart?: string;
+  error?: string;
+} {
+  const { trimmed, assets, pendingMaxPlays, pendingTranscript, label } = params;
+
+  const playsMatch = trimmed.match(BULK_AUDIO_PLAYS_REGEX);
+  if (playsMatch) {
+    const val = playsMatch[1].toLowerCase();
+    return {
+      matched: true,
+      maxPlaysOnly:
+        val === "unlimited" ? null : Math.min(20, Math.max(1, Number(val))),
+    };
+  }
+
+  const transcriptMatch = trimmed.match(BULK_TRANSCRIPT_META_REGEX);
+  if (transcriptMatch) {
+    return {
+      matched: true,
+      transcriptStart: transcriptMatch[1].trim(),
+    };
+  }
+
+  const audioMatch = trimmed.match(BULK_AUDIO_META_REGEX);
+  if (audioMatch) {
+    const target = audioMatch[1].trim();
+    if (!target) {
+      return { matched: true, error: `${label} has no file after "Audio:".` };
+    }
+    const inlinePlays = audioMatch[2]
+      ? Math.min(20, Math.max(1, Number(audioMatch[2])))
+      : pendingMaxPlays;
+
+    let key: string | undefined;
+    let title: string | undefined;
+    if (target.toLowerCase().startsWith("key:")) {
+      key = target.slice(4).trim();
+      title = key?.split("/").pop()?.replace(/^[0-9a-f-]{36}-/i, "") || undefined;
+    } else {
+      key = assets.audioKeyByName?.[normalizeAssetName(target)];
+      title = target;
+    }
+
+    if (!key) {
+      return {
+        matched: true,
+        error: `${label}: Missing attached audio "${target}".`,
+      };
+    }
+
+    return {
+      matched: true,
+      audio: {
+        key,
+        ...(title ? { title } : {}),
+        ...(inlinePlays !== undefined ? { maxPlays: inlinePlays } : {}),
+        ...(pendingTranscript ? { transcript: pendingTranscript } : {}),
+      },
+    };
+  }
+
+  return { matched: false };
+}
+
 function parseGroupHeader(
   headerLines: string[],
   groupTitle: string,
@@ -1922,17 +2069,23 @@ function parseGroupHeader(
 ): {
   contextText: string;
   sharedImage?: QuestionImage;
+  sharedAudio?: QuestionAudio;
   errors: string[];
 } {
   const errors: string[] = [];
   const textLines: string[] = [];
   let sharedImage: QuestionImage | undefined;
+  let sharedAudio: QuestionAudio | undefined;
   let pendingWidth: number | undefined;
+  let pendingMaxPlays: number | null | undefined;
+  const transcriptLines: string[] = [];
+  let inTranscript = false;
   let inCode = false;
 
   for (const rawLine of headerLines) {
     const trimmed = rawLine.trim();
     if (trimmed.startsWith(CODE_FENCE)) {
+      inTranscript = false;
       inCode = !inCode;
       textLines.push(rawLine);
       continue;
@@ -1950,6 +2103,7 @@ function parseGroupHeader(
       label,
     });
     if (res.matched) {
+      inTranscript = false;
       if (res.error) errors.push(res.error);
       if (res.widthOnly !== undefined) {
         pendingWidth = res.widthOnly;
@@ -1965,7 +2119,50 @@ function parseGroupHeader(
       continue;
     }
 
+    const audioRes = resolveDirectiveAudio({
+      trimmed,
+      assets,
+      pendingMaxPlays,
+      pendingTranscript: transcriptLines.join("\n").trim() || undefined,
+      label,
+    });
+    if (audioRes.matched) {
+      if (audioRes.error) errors.push(audioRes.error);
+      if (audioRes.maxPlaysOnly !== undefined) {
+        inTranscript = false;
+        pendingMaxPlays = audioRes.maxPlaysOnly;
+        if (sharedAudio) {
+          sharedAudio = { ...sharedAudio, maxPlays: audioRes.maxPlaysOnly };
+        }
+      }
+      if (audioRes.transcriptStart !== undefined) {
+        inTranscript = true;
+        if (audioRes.transcriptStart) {
+          transcriptLines.push(audioRes.transcriptStart);
+        }
+      }
+      if (audioRes.audio) {
+        inTranscript = false;
+        if (sharedAudio) {
+          errors.push(`${label} can only have one shared audio file.`);
+        } else {
+          sharedAudio = audioRes.audio;
+        }
+      }
+      continue;
+    }
+
+    if (inTranscript) {
+      transcriptLines.push(rawLine);
+      continue;
+    }
+
     textLines.push(rawLine);
+  }
+
+  const finalTranscript = transcriptLines.join("\n").trim();
+  if (sharedAudio && finalTranscript) {
+    sharedAudio = { ...sharedAudio, transcript: finalTranscript };
   }
 
   const body = textLines.join("\n").trim();
@@ -1976,7 +2173,7 @@ function parseGroupHeader(
       ? `**${groupTitle}**`
       : body;
 
-  return { contextText, sharedImage, errors };
+  return { contextText, sharedImage, sharedAudio, errors };
 }
 
 function parseSingleBulkQuestion(params: {
@@ -1992,6 +2189,7 @@ function parseSingleBulkQuestion(params: {
     groupTitle: string;
     contextText: string;
     sharedImage?: QuestionImage;
+    sharedAudio?: QuestionAudio;
   };
 }): { question: ParsedBulkQuestion | null; errors: string[] } {
   const {
@@ -2040,7 +2238,11 @@ function parseSingleBulkQuestion(params: {
   const promptLinesRaw: string[] = [];
   const bodyLinesRaw: string[] = [];
   let image: QuestionImage | undefined;
+  let audio: QuestionAudio | undefined;
   let pendingWidth: number | undefined;
+  let pendingMaxPlays: number | null | undefined;
+  const transcriptLines: string[] = [];
+  let inTranscript = false;
   let hasCode = false;
   const label = `Block #${seqIndex}`;
 
@@ -2051,6 +2253,7 @@ function parseSingleBulkQuestion(params: {
       const trimmed = rawLine.trim();
 
       if (trimmed.startsWith(CODE_FENCE)) {
+        inTranscript = false;
         inCode = !inCode;
         hasCode = true;
         if (i < bodyStartIndex) promptLinesRaw.push(rawLine);
@@ -2067,6 +2270,7 @@ function parseSingleBulkQuestion(params: {
           label,
         });
         if (res.matched) {
+          inTranscript = false;
           if (res.error) errors.push(res.error);
           if (res.widthOnly !== undefined) {
             pendingWidth = res.widthOnly;
@@ -2081,11 +2285,56 @@ function parseSingleBulkQuestion(params: {
           }
           continue;
         }
+
+        const audioRes = resolveDirectiveAudio({
+          trimmed,
+          assets,
+          pendingMaxPlays,
+          pendingTranscript: transcriptLines.join("\n").trim() || undefined,
+          label,
+        });
+        if (audioRes.matched) {
+          if (audioRes.error) errors.push(audioRes.error);
+          if (audioRes.maxPlaysOnly !== undefined) {
+            inTranscript = false;
+            pendingMaxPlays = audioRes.maxPlaysOnly;
+            if (audio) audio = { ...audio, maxPlays: audioRes.maxPlaysOnly };
+          }
+          if (audioRes.transcriptStart !== undefined) {
+            inTranscript = true;
+            if (audioRes.transcriptStart) {
+              transcriptLines.push(audioRes.transcriptStart);
+            }
+          }
+          if (audioRes.audio) {
+            inTranscript = false;
+            if (audio) {
+              errors.push(`${label} can only have one audio file.`);
+            } else {
+              audio = audioRes.audio;
+            }
+          }
+          continue;
+        }
+
+        if (inTranscript) {
+          if (isBulkAnswerOrOptionLine(trimmed)) {
+            inTranscript = false;
+          } else {
+            transcriptLines.push(rawLine);
+            continue;
+          }
+        }
       }
 
       if (i < bodyStartIndex) promptLinesRaw.push(rawLine);
       else bodyLinesRaw.push(rawLine);
     }
+  }
+
+  const singleTranscript = transcriptLines.join("\n").trim();
+  if (audio && singleTranscript) {
+    audio = { ...audio, transcript: singleTranscript };
   }
 
   if (errors.length > 0) {
@@ -2209,6 +2458,9 @@ function parseSingleBulkQuestion(params: {
   const finalImage =
     image ??
     (groupContext?.sharedImage ? { ...groupContext.sharedImage } : undefined);
+  const finalAudio =
+    audio ??
+    (groupContext?.sharedAudio ? { ...groupContext.sharedAudio } : undefined);
 
   if (questionType === "CLOZE_DRAG") {
     const bankLines: string[] = [];
@@ -2397,6 +2649,7 @@ function parseSingleBulkQuestion(params: {
         explanation: explanationLines.join("\n").trim() || undefined,
         difficulty,
         image: finalImage,
+        audio: finalAudio,
         groupId: groupContext?.groupId,
         groupTitle: groupContext?.groupTitle,
         hasCode,
@@ -2489,6 +2742,7 @@ function parseSingleBulkQuestion(params: {
         explanation: explanationLines.join("\n").trim() || undefined,
         difficulty,
         image: finalImage,
+        audio: finalAudio,
         groupId: groupContext?.groupId,
         groupTitle: groupContext?.groupTitle,
         hasCode,
@@ -2540,6 +2794,7 @@ function parseSingleBulkQuestion(params: {
         explanation: explanationLines.join("\n").trim() || undefined,
         difficulty,
         image: finalImage,
+        audio: finalAudio,
         groupId: groupContext?.groupId,
         groupTitle: groupContext?.groupTitle,
         hasCode,
@@ -2638,6 +2893,7 @@ function parseSingleBulkQuestion(params: {
       explanation: explanationLines.join("\n").trim() || undefined,
       difficulty,
       image: finalImage,
+      audio: finalAudio,
       groupId: groupContext?.groupId,
       groupTitle: groupContext?.groupTitle,
       hasCode,
@@ -2694,6 +2950,14 @@ export function parseBulkQuizQuestions(
         const imageWidth = clampQuestionImageWidth(item?.imageWidth);
         let image: QuestionImage | undefined =
           normalizeQuestionImage(item?.image) ?? undefined;
+        let audio: QuestionAudio | undefined =
+          normalizeQuestionAudio(item?.audio) ?? undefined;
+        if (!audio && typeof item?.audio === "string" && item.audio.trim()) {
+          const refKey =
+            assets.audioKeyByName?.[normalizeAssetName(item.audio)] ??
+            undefined;
+          if (refKey) audio = { key: refKey, title: item.audio.trim() };
+        }
         if (!image && drawioRaw) {
           const drawioXml =
             extractDrawioXml(drawioRaw) ??
@@ -2738,6 +3002,7 @@ export function parseBulkQuizQuestions(
               explanation: explanation || undefined,
               difficulty: diff,
               image,
+              audio,
               hasCode,
             });
           }
@@ -2765,6 +3030,7 @@ export function parseBulkQuizQuestions(
               explanation: explanation || undefined,
               difficulty: diff,
               image,
+              audio,
               hasCode,
             });
           }
@@ -2837,6 +3103,7 @@ export function parseBulkQuizQuestions(
               explanation: explanation || undefined,
               difficulty: diff,
               image,
+              audio,
               hasCode,
             });
           }
@@ -2855,6 +3122,7 @@ export function parseBulkQuizQuestions(
               explanation: explanation || undefined,
               difficulty: diff,
               image,
+              audio,
               hasCode,
             });
           }
@@ -2917,17 +3185,24 @@ export function parseBulkQuizQuestions(
 
       if (!inCode) {
         const groupOpen = lineTrimmed.match(
-          /^\[Group(?:\s*:\s*([^\]]+))?\](?:\[(Easy|Medium|Hard)\])?$/i
+          /^\[(Group|Reading|Listening)(?:\s*:\s*([^\]]+))?\](?:\[(Easy|Medium|Hard)\])?$/i
         );
         if (groupOpen) {
           if (inGroup) {
-            errors.push("Nested [Group] blocks are not supported.");
+            errors.push("Nested [Group]/[Reading]/[Listening] blocks are not supported.");
             continue;
           }
           flushPlain();
           inGroup = true;
-          groupTitle = (groupOpen[1] ?? "").trim();
-          const diffTag = groupOpen[2];
+          const kindLabel = groupOpen[1];
+          groupTitle =
+            (groupOpen[2] ?? "").trim() ||
+            (/^reading$/i.test(kindLabel)
+              ? "Reading Passage"
+              : /^listening$/i.test(kindLabel)
+              ? "Listening Section"
+              : "");
+          const diffTag = groupOpen[3];
           groupDifficulty = diffTag
             ? ((diffTag.charAt(0).toUpperCase() +
                 diffTag.slice(1).toLowerCase()) as QuizDifficultyLevel)
@@ -2935,9 +3210,9 @@ export function parseBulkQuizQuestions(
           continue;
         }
 
-        if (/^\[\/Group\]$/i.test(lineTrimmed)) {
+        if (/^\[\/(?:Group|Reading|Listening)\]$/i.test(lineTrimmed)) {
           if (!inGroup) {
-            errors.push("Found [/Group] without matching [Group].");
+            errors.push("Found closing group tag without matching [Group]/[Reading]/[Listening].");
             continue;
           }
           segments.push({
@@ -3042,6 +3317,7 @@ export function parseBulkQuizQuestions(
     const {
       contextText,
       sharedImage,
+      sharedAudio,
       errors: headerErrs,
     } = parseGroupHeader(headerLines, seg.title, diagrams, assets, groupLabel);
     errors.push(...headerErrs);
@@ -3061,6 +3337,7 @@ export function parseBulkQuizQuestions(
           groupTitle: seg.title,
           contextText,
           sharedImage,
+          sharedAudio,
         },
       });
       errors.push(...qErrs);

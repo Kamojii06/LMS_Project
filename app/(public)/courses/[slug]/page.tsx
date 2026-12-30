@@ -1,6 +1,6 @@
+import { CourseCoverImage } from "@/components/course/CourseCoverImage";
 import { getIndividualCourse } from "@/app/data/course/get-course";
 import { Badge } from "@/components/ui/badge";
-import Image from "next/image";
 import {
   Book,
   ChartNoAxesColumn,
@@ -45,17 +45,13 @@ export default async function SlugPage({ params }: { params: Params }) {
   return (
     <div className="grid grid-cols-1 gap-8 lg:grid-cols-3 mt-5">
       <div className="order-1 lg:col-span-2">
-        <div className="relative aspect-video w-full overflow-hidden rounded-xl shadow-lg">
-          <Image
-            src={`/api/s3/view?key=${encodeURIComponent(course.fileKey)}`}
-            alt={course.title}
-            fill
-            className="object-cover"
-            priority
-            unoptimized
-          />
-          <div className="absolute inset-0 bg-gradient-to-t from-black/20 to-transparent" />
-        </div>
+        <CourseCoverImage
+          fileKey={course.fileKey}
+          alt={course.title}
+          coverSettings={course.coverSettings}
+          variant="hero"
+          priority
+        />
 
         <div className="mt-8 space-y-6">
           <div>

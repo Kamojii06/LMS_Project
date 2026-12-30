@@ -26,6 +26,7 @@ import {
   isTextAnswerCorrect,
   normalizeAttemptAnswers,
   normalizeClozeAnswers,
+  normalizeQuestionAudio,
   normalizeQuestionImage,
   normalizeStarOrderAnswer,
   parseBulkQuizQuestions,
@@ -38,8 +39,10 @@ import {
   sampleAdaptiveQuestions,
   serializeClozeAnswers,
   simulateLearnerProfiles,
+  splitPromptContext,
   splitTargetCharacters,
 } from "../lib/adaptive-quiz.ts";
+import { normalizeCourseCoverSettings } from "../lib/course-cover.ts";
 
 const FENCE = "`".repeat(3);
 
@@ -1017,5 +1020,151 @@ for (let i = 0; i < 5; i++) {
 
 const normalDefaultSample = sampleAdaptiveQuestions(overPinnedPool, "Easy", 3);
 assert.equal(normalDefaultSample.length, 3);
+
+console.log("9. Testing Cover Settings, Reading/Listening Sections & Audio Clustering...");
+assert.deepEqual(normalizeCourseCoverSettings(null), {
+  aspectRatio: "16:9",
+  fit: "cover",
+  position: "center",
+  heroWidth: 100,
+});
+assert.deepEqual(
+  normalizeCourseCoverSettings({
+    aspectRatio: "3:4",
+    fit: "contain",
+    position: "top",
+    heroWidth: 15,
+  }),
+  {
+    aspectRatio: "3:4",
+    fit: "contain",
+    position: "top",
+    heroWidth: 40,
+  }
+);
+assert.deepEqual(
+  normalizeCourseCoverSettings({
+    aspectRatio: "99:1",
+    fit: "stretch",
+    position: "left",
+    heroWidth: 250,
+  }),
+  {
+    aspectRatio: "16:9",
+    fit: "cover",
+    position: "center",
+    heroWidth: 100,
+  }
+);
+
+const splitCtx = splitPromptContext(
+  ":::context\n**Reading 1**\nParagraph A\n:::\n\nWhat is the answer?"
+);
+assert.equal(splitCtx.contextText, "**Reading 1**\nParagraph A");
+assert.equal(splitCtx.mainText, "What is the answer?");
+
+assert.equal(normalizeQuestionAudio(null), null);
+assert.deepEqual(
+  normalizeQuestionAudio({
+    key: "quiz-audio/course-1/track.mp3",
+    title: "Track 1",
+    maxPlays: 2,
+    transcript: "Hello world",
+  }),
+  {
+    key: "quiz-audio/course-1/track.mp3",
+    title: "Track 1",
+    maxPlays: 2,
+    transcript: "Hello world",
+  }
+);
+
+const readingListeningBulk = parseBulkQuizQuestions(
+  `[Reading: Article 1][Medium]
+First paragraph about tea.
+
+Second paragraph about coffee.
+---
+Q1. What does paragraph 1 mention?
+*A. Tea
+B. Milk
+C. Water
+D. Juice
+
+Q2. What does paragraph 2 mention?
+A. Tea
+*B. Coffee
+C. Water
+D. Juice
+[/Reading]
+
+[Listening: Part 1][Hard]
+Audio: track1.mp3 | 2 plays
+Transcript: Woman: Shall we meet at three?
+Man: Sounds good.
+---
+Q3. When will they meet?
+A. 2:00
+*B. 3:00
+C. 4:00
+D. 5:00
+
+Q4. Who agreed?
+*A. Man
+B. Woman
+C. Teacher
+D. Nobody
+[/Listening]`,
+  "Medium",
+  "MULTIPLE_CHOICE",
+  {
+    audioKeyByName: {
+      "track1.mp3": "quiz-audio/c1/uuid-track1.mp3",
+    },
+  }
+);
+assert.equal(readingListeningBulk.errors.length, 0);
+assert.equal(readingListeningBulk.groupCount, 2);
+assert.equal(readingListeningBulk.questions.length, 4);
+assert.ok(readingListeningBulk.questions[0].questionText.includes("Article 1"));
+assert.equal(readingListeningBulk.questions[2].audio?.key, "quiz-audio/c1/uuid-track1.mp3");
+assert.equal(readingListeningBulk.questions[2].audio?.maxPlays, 2);
+assert.ok(
+  readingListeningBulk.questions[2].audio?.transcript?.includes("meet at three")
+);
+assert.equal(readingListeningBulk.questions[3].audio?.key, "quiz-audio/c1/uuid-track1.mp3");
+
+const audioJsonBulk = parseBulkQuizQuestions(
+  JSON.stringify([
+    {
+      questionType: "MULTIPLE_CHOICE",
+      questionText: "What did the speaker buy?",
+      options: { A: "Book", B: "Pen", C: "Bag", D: "Cup" },
+      correctAnswer: "A",
+      difficulty: "Easy",
+      audio: {
+        key: "quiz-audio/c1/json-track.mp3",
+        title: "Shopping",
+        maxPlays: 1,
+      },
+    },
+  ])
+);
+assert.equal(audioJsonBulk.errors.length, 0);
+assert.equal(audioJsonBulk.questions[0].audio?.maxPlays, 1);
+
+const audioClusterPool = [
+  { id: "a1", difficulty: "Easy", audio: { key: "quiz-audio/c1/t1.mp3" } },
+  { id: "a2", difficulty: "Easy", audio: { key: "quiz-audio/c1/t1.mp3" } },
+  { id: "s1", difficulty: "Easy" },
+  { id: "s2", difficulty: "Easy" },
+  { id: "s3", difficulty: "Easy" },
+];
+for (let run = 0; run < 15; run++) {
+  const res = sampleAdaptiveQuestions(audioClusterPool, "Easy", 5);
+  const idx1 = res.findIndex((q) => q.id === "a1");
+  const idx2 = res.findIndex((q) => q.id === "a2");
+  assert.equal(idx2, idx1 + 1, "Audio group questions must stay adjacent in order");
+}
 
 console.log("ALL DIRECTION 3 ADAPTIVE MASTERY TESTS PASSED 100%!");

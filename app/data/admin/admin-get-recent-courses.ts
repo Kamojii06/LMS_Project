@@ -20,6 +20,7 @@ export async function adminGetRecentCourses() {
       status: true,
       price: true,
       fileKey: true,
+      coverSettings: true,
       slug: true,
     },
   });

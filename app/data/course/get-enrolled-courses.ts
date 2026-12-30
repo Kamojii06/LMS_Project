@@ -22,6 +22,7 @@ export async function getEnrolledCourses() {
           title: true,
           smallDescription: true,
           fileKey: true,
+          coverSettings: true,
           level: true,
           duration: true,
           category: true,

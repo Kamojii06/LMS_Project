@@ -3,6 +3,8 @@
 import { QuizPlaySessionData } from "@/app/data/quiz/get-student-quiz-data";
 import { ExplanationText, PromptText } from "@/components/quiz/PromptText";
 import { QuestionImageView } from "@/components/quiz/QuestionImageView";
+import { QuizAudioPlayer } from "@/components/quiz/QuizAudioPlayer";
+import { ReadingPassagePane } from "@/components/quiz/ReadingPassagePane";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
@@ -25,6 +27,7 @@ import {
   QUIZ_OPTION_KEYS,
   QuizDifficultyLevel,
   QuizOptionKey,
+  splitPromptContext,
 } from "@/lib/adaptive-quiz";
 import { cn } from "@/lib/utils";
 import {
@@ -94,6 +97,12 @@ export function QuizletLearnPlayer({
   const [recordedAnswers, setRecordedAnswers] = useState<RecordedAnswerState[]>(
     []
   );
+  const [audioPlaysByKey, setAudioPlaysByKey] = useState<Record<string, number>>(
+    {}
+  );
+  const [highlightsByPassage, setHighlightsByPassage] = useState<
+    Record<string, number[]>
+  >({});
   const [submissionResult, setSubmissionResult] = useState<Extract<
     SubmitQuizAttemptResponse,
     { status: "success" }
@@ -558,6 +567,9 @@ export function QuizletLearnPlayer({
                       }
                     />
                   </div>
+                  {q.audio && (
+                    <QuizAudioPlayer audio={q.audio} allowTranscript compact />
+                  )}
                   {q.image && <QuestionImageView image={q.image} />}
 
                   <div className="text-xs space-y-1.5 pt-1">
@@ -655,52 +667,65 @@ export function QuizletLearnPlayer({
         currentQuestion.correctAnswer.toUpperCase()
     : Boolean(checkedNonMcq?.isCorrect);
 
-  return (
-    <div
-      className={cn(
-        "mx-auto space-y-6 pb-12",
-        currentQuestion.questionType === "CLOZE_DRAG"
-          ? "max-w-3xl"
-          : "max-w-2xl"
-      )}
-    >
-      <div className="space-y-3">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <Link
-              href={backHref}
-              className={buttonVariants({ variant: "outline", size: "icon-sm" })}
-              aria-label="Back"
-            >
-              <ArrowLeft className="size-4" />
-            </Link>
-            <h1 className="font-semibold text-base md:text-lg truncate">
-              {quiz.title}
-            </h1>
-          </div>
+  const splitPrompt = splitPromptContext(currentQuestion.questionText);
+  const hasPassageOrAudio = Boolean(
+    splitPrompt.contextText || currentQuestion.audio
+  );
+  const getPassageGroupKey = (q: (typeof questions)[number]): string | null => {
+    const sp = splitPromptContext(q.questionText);
+    if (sp.contextText) return `ctx:${sp.contextText}`;
+    if (q.audio?.key) return `audio:${q.audio.key}`;
+    return null;
+  };
+  const currentPassageKey = getPassageGroupKey(currentQuestion);
+  let sectionInfo: { current: number; total: number } | null = null;
+  if (currentPassageKey) {
+    let start = currentIndex;
+    while (
+      start > 0 &&
+      getPassageGroupKey(questions[start - 1]) === currentPassageKey
+    ) {
+      start--;
+    }
+    let end = currentIndex;
+    while (
+      end + 1 < questions.length &&
+      getPassageGroupKey(questions[end + 1]) === currentPassageKey
+    ) {
+      end++;
+    }
+    if (end > start) {
+      sectionInfo = {
+        current: currentIndex - start + 1,
+        total: end - start + 1,
+      };
+    }
+  }
+  const activePromptForCard = hasPassageOrAudio
+    ? splitPrompt.mainText
+    : currentQuestion.questionText;
 
-          <div className="flex items-center gap-2 text-xs font-medium shrink-0">
-            <span className="text-emerald-600 dark:text-emerald-400">
-              {correctSoFar} correct
-            </span>
-            <span className="text-muted-foreground">•</span>
-            <span className="text-rose-600 dark:text-rose-400">
-              {wrongSoFar} wrong
-            </span>
-          </div>
-        </div>
+  function handleToggleHighlight(paraIdx: number) {
+    if (!currentPassageKey) return;
+    setHighlightsByPassage((prev) => {
+      const existing = prev[currentPassageKey] ?? [];
+      const next = existing.includes(paraIdx)
+        ? existing.filter((i) => i !== paraIdx)
+        : [...existing, paraIdx];
+      return { ...prev, [currentPassageKey]: next };
+    });
+  }
 
-        <div className="space-y-1">
-          <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>
-              {currentIndex + 1} / {questions.length}
-            </span>
-            <span>{progressPercent}%</span>
-          </div>
-          <Progress value={progressPercent} className="h-1.5" />
-        </div>
-      </div>
+  function handleAudioPlayStarted() {
+    const audioKey = currentQuestion.audio?.key;
+    if (!audioKey) return;
+    setAudioPlaysByKey((prev) => ({
+      ...prev,
+      [audioKey]: (prev[audioKey] ?? 0) + 1,
+    }));
+  }
 
+  const questionCard = (
       <Card className="py-0 gap-0 overflow-hidden">
         <CardHeader className="py-5 px-6 border-b">
           <div className="flex items-center justify-between gap-2 mb-1">
@@ -728,7 +753,7 @@ export function QuizletLearnPlayer({
               </span>
             ) : (
               <PromptText
-                text={currentQuestion.questionText}
+                text={activePromptForCard}
                 enableUnderline={
                   currentQuestion.questionType === "HANDWRITING" ||
                   currentQuestion.questionType === "TEXT_INPUT"
@@ -821,7 +846,7 @@ export function QuizletLearnPlayer({
           {currentQuestion.questionType === "STAR_ORDER" && (
             <StarOrderPad
               key={currentQuestion.id}
-              questionText={currentQuestion.questionText}
+              questionText={activePromptForCard}
               options={currentQuestion.options}
               targetOrder={currentQuestion.correctAnswer}
               disabled={isAnswered || submitting}
@@ -832,7 +857,7 @@ export function QuizletLearnPlayer({
           {currentQuestion.questionType === "CLOZE_DRAG" && (
             <ClozeDragPad
               key={currentQuestion.id}
-              questionText={currentQuestion.questionText}
+              questionText={activePromptForCard}
               wordBank={currentQuestion.wordBank}
               vocabBank={currentQuestion.vocabBank}
               grammarBank={currentQuestion.grammarBank}
@@ -1078,6 +1103,81 @@ export function QuizletLearnPlayer({
           )}
         </CardContent>
       </Card>
+  );
+
+  return (
+    <div
+      className={cn(
+        "mx-auto space-y-6 pb-12",
+        hasPassageOrAudio
+          ? "max-w-5xl"
+          : currentQuestion.questionType === "CLOZE_DRAG"
+          ? "max-w-3xl"
+          : "max-w-2xl"
+      )}
+    >
+      <div className="space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Link
+              href={backHref}
+              className={buttonVariants({ variant: "outline", size: "icon-sm" })}
+              aria-label="Back"
+            >
+              <ArrowLeft className="size-4" />
+            </Link>
+            <h1 className="font-semibold text-base md:text-lg truncate">
+              {quiz.title}
+            </h1>
+          </div>
+
+          <div className="flex items-center gap-2 text-xs font-medium shrink-0">
+            <span className="text-emerald-600 dark:text-emerald-400">
+              {correctSoFar} correct
+            </span>
+            <span className="text-muted-foreground">•</span>
+            <span className="text-rose-600 dark:text-rose-400">
+              {wrongSoFar} wrong
+            </span>
+          </div>
+        </div>
+
+        <div className="space-y-1">
+          <div className="flex items-center justify-between text-xs text-muted-foreground">
+            <span>
+              {currentIndex + 1} / {questions.length}
+            </span>
+            <span>{progressPercent}%</span>
+          </div>
+          <Progress value={progressPercent} className="h-1.5" />
+        </div>
+      </div>
+
+      {hasPassageOrAudio ? (
+        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] gap-6 items-start">
+          <ReadingPassagePane
+            contextText={splitPrompt.contextText}
+            audio={currentQuestion.audio}
+            audioPlaysUsed={
+              currentQuestion.audio?.key
+                ? audioPlaysByKey[currentQuestion.audio.key] ?? 0
+                : 0
+            }
+            onAudioPlayStarted={handleAudioPlayStarted}
+            allowTranscript={isAnswered}
+            sectionInfo={sectionInfo}
+            highlightedParagraphs={
+              currentPassageKey
+                ? highlightsByPassage[currentPassageKey] ?? []
+                : []
+            }
+            onToggleHighlight={handleToggleHighlight}
+          />
+          {questionCard}
+        </div>
+      ) : (
+        questionCard
+      )}
     </div>
   );
 }
